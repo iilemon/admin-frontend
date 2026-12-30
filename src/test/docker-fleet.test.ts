@@ -1,0 +1,40 @@
+import { attention, readFleet, type NodeView } from "@/hooks/useDockerFleet"
+import { afterEach, expect, test, vi } from "vitest"
+
+const signal = new AbortController().signal
+const node = (id: number): NodeView => ({
+    name: "edge", id, version: "v1", status: "ready", updated_at: 100, changes: null,
+    containers: [{ name: "web", id: "cid", image: "nginx", state: "running" }],
+})
+const batch = (nodes: unknown[], next?: number) => new Response(JSON.stringify({ success: true, data: { nodes, next } }))
+afterEach(() => vi.unstubAllGlobals())
+
+test("scopes identical IDs per host, revokes absent nodes and removes stale inventory", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(batch([{ ...node(2), status: "stale" }], 2))
+        .mockResolvedValueOnce(batch([{ ...node(3), containers: null, base: "v1", version: "v2", edits: { cid: ["cache","exited",""] } }]))
+    vi.stubGlobal("fetch", fetch)
+    const rows = await readFleet([node(1),node(2),node(3)], signal)
+    expect(rows.map(n => n.id)).toEqual([2,3])
+    expect(rows[0].containers).toBeNull()
+    expect(rows[1].containers?.[0].name).toBe("cache")
+    expect(attention(rows[1].containers![0])).toBe(false)
+    expect(fetch.mock.calls[1][0]).toContain("?after=2")
+    expect(fetch.mock.calls[1][1].headers["X-Nezha-Inventory"]).toBe("3:v1")
+})
+test("a bad patch triggers a single full read and a denial never returns cached rows", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(batch([{ ...node(1), base: "lost" }]))
+        .mockResolvedValueOnce(batch([node(2)])).mockResolvedValueOnce(new Response("",{status:403}))
+    vi.stubGlobal("fetch", fetch)
+    const data = await readFleet([node(1)],signal)
+    expect(data[0].id).toBe(2)
+    expect(fetch.mock.calls[1][1].headers).toEqual({})
+    await expect(readFleet(data, signal)).rejects.toThrow()
+    expect(fetch).toHaveBeenCalledTimes(3)
+})
+test("refuses a non-advancing cursor or disabled endpoint", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(batch([node(1)], 3))
+        .mockResolvedValueOnce(new Response(JSON.stringify({success:true,data:{disabled:true,nodes:[]}})))
+    vi.stubGlobal("fetch",fetch)
+    await expect(readFleet([],signal)).rejects.toThrow()
+    await expect(readFleet([],signal)).rejects.toThrow()
+})
