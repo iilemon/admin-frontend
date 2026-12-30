@@ -18,8 +18,8 @@ const Dialog = lazy(() => import("./docker-dialog").then(m => ({ default: m.Dock
 
 // Subscribe to Root's existing settings cache. Never probe an old panel.
 export function useDockerEnabled() {
-    const { data, error } = useSWR<{ config?: { enable_docker_discovery?: boolean } }>("/api/v1/setting", null)
-    return !error && data?.config?.enable_docker_discovery === true
+    const { data, error } = useSWR<{ config?: { docker_visibility?: string } }>("/api/v1/setting", null)
+    return !error && !!data?.config?.docker_visibility
 }
 
 export function DockerItem({ id, open }: { id: number; open?: (id: number) => void }) {

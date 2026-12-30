@@ -1,4 +1,5 @@
 export interface Inventory {
+    manage?: boolean
     base?: string
     removed?: string[]
     edits?: Record<string, [string, string, string]>
@@ -13,6 +14,7 @@ export interface Inventory {
         name: string
         image: string
         state: string
+        compose?: boolean
         health?: string
         network_mode?: string
         ports?: "limit" | { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[]

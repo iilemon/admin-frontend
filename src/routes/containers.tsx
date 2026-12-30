@@ -1,3 +1,4 @@
+import { Controls, Visibility } from "@/components/docker-control"
 import { DockerNetwork } from "@/components/docker-network"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -54,7 +55,7 @@ function Details({ entry, close }: { entry: Entry; close: () => void }) {
         <DialogContent className="w-[calc(100%-2rem)] max-w-xl max-h-[85dvh] overflow-y-auto rounded-lg">
             <DialogHeader className="min-w-0 text-left">
                 <DialogTitle className="flex items-center gap-2 break-all pr-5"><Box className="size-5 shrink-0" />{row.name}</DialogTitle>
-                <DialogDescription>{t("Docker.details")} · {t("Docker.read")}</DialogDescription>
+                <DialogDescription>{t("Docker.details")}</DialogDescription>
             </DialogHeader>
             <div className="flex flex-wrap gap-2">
                 <Status value={row.state} />
@@ -67,6 +68,7 @@ function Details({ entry, close }: { entry: Entry; close: () => void }) {
                 </div>)}
             </dl>
             <DockerNetwork row={row} />
+            <Controls key={[host.id,row.id,row.name,row.state,host.version].join("/")} host={host} row={row} />
             <h3 className="font-semibold">{t("Docker.recent")}</h3>
             {!changes.length && <p className="text-sm text-muted-foreground">{t("Docker.noHistory")}</p>}
             {changes.map((event, i) => <div key={i} className="flex justify-between gap-2 text-sm">
@@ -168,11 +170,12 @@ export default function Containers() {
     const message = !all.length ? "nodata" : tab === "recent" ? "noChanges"
         : !reporting ? "noCurrent" : !entries.length ? "empty" : "noMatch"
     return <main className="mx-auto px-3 pt-6">
+        <Visibility />
         <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
                 <h1 className="text-3xl font-bold tracking-tight">{label("fleet")}</h1>
                 <span className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground">
-                    <Eye className="size-3.5" />{label("read")}
+                    <Eye className="size-3.5" />{label("fleet")}
                 </span>
             </div>
             <div className="flex items-center gap-3">

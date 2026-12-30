@@ -2,7 +2,7 @@ import { useDockerEntry } from "@/components/docker-entry"
 import { act, render, screen } from "@testing-library/react"
 import { expect, test, vi } from "vitest"
 
-const settings = vi.hoisted(() => ({ data: { config: {} as Record<string, boolean> }, error: false }))
+const settings = vi.hoisted(() => ({ data: { config: {} as Record<string, string> }, error: false }))
 vi.mock("swr", () => ({ default: (_: string, fetcher: unknown) => {
     expect(fetcher).toBeNull()
     return settings
@@ -19,7 +19,7 @@ test("legacy or disabled settings hide the entry and revoke an open view", async
     const view = render(<Page />)
     expect(open).toBeUndefined()
     expect(view.container.textContent).toBe("")
-    settings.data.config.enable_docker_discovery = true
+    settings.data.config.docker_visibility = "hidden"
     view.rerender(<Page />)
     await act(async () => open?.(7))
     expect(await screen.findByText("inventory")).toBeTruthy()
@@ -27,7 +27,7 @@ test("legacy or disabled settings hide the entry and revoke an open view", async
     view.rerender(<Page />)
     expect(view.container.textContent).toBe("")
     settings.error = false
-    settings.data.config.enable_docker_discovery = false
+    settings.data.config.docker_visibility = ""
     view.rerender(<Page />)
     expect(open).toBeUndefined()
     expect(view.container.textContent).toBe("")
