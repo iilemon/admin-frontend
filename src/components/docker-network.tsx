@@ -1,18 +1,18 @@
 import type { Container } from "@/hooks/useDockerFleet"
 import { useTranslation } from "react-i18next"
 
-export function DockerNetwork({ row }: { row: Container }) {
+export function DockerNetwork({ row, grid }: { row: Container; grid?: boolean }) {
     const { t } = useTranslation()
     const missing = t("Docker.unreported")
     const ports = row.ports
     const summary = row.published === "limit" ? t("Docker.limit")
         : row.published !== undefined ? t("Docker.count", { count: Number(row.published) }) : missing
-    return <dl className="min-w-0 space-y-3 text-sm">
-        <div className="grid grid-cols-[30%_minmax(0,1fr)] gap-2">
+    return <dl className={grid ? "contents" : "min-w-0 space-y-3 text-sm"}>
+        <div className={grid ? "min-w-0 space-y-1" : "grid grid-cols-[30%_minmax(0,1fr)] gap-2"}>
             <dt className="text-muted-foreground">{t("Docker.network")}</dt>
             <dd className="break-all font-mono text-xs leading-5">{row.network_mode || row.network || missing}</dd>
         </div>
-        <div className="grid grid-cols-[30%_minmax(0,1fr)] gap-2">
+        <div className={grid ? "min-w-0 space-y-1" : "grid grid-cols-[30%_minmax(0,1fr)] gap-2"}>
             <dt className="text-muted-foreground">{t("Docker.bindings")}</dt>
             <dd className="min-w-0 space-y-1">
                 {ports === "limit" ? t("Docker.limit") : !ports ? summary :

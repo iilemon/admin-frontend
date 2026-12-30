@@ -1,10 +1,11 @@
-import {invalidateDockerViews} from "@/lib/docker-keys"
+import { ArrowRightLeft, ChevronRight, Cpu, MemoryStick, Play, Repeat2, RotateCcw, Square, Trash2 } from "lucide-react"
+import { invalidateDockerViews } from "@/lib/docker-keys"
 import { FetcherMethod, fetcher } from "@/api/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import type { Container, NodeView } from "@/hooks/useDockerFleet"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import useSWR from "swr"
@@ -29,52 +30,179 @@ export function Visibility() {
     </label>
 }
 type Reply = { code: string; token?: string; before?: string; after?: string; compose?: boolean }
-export function Controls({ host, row }: { host: NodeView; row: Container }) {
+const edits = [
+    { key: "port", icon: ArrowRightLeft, min: 1024, max: 65535 },
+    { key: "policy", icon: Repeat2 },
+    { key: "cpu", icon: Cpu, min: 10, max: 64000 },
+    { key: "memory", icon: MemoryStick, min: 64, max: 1048576 },
+]
+
+type Target = { host: NodeView; row: Container }
+
+export function canManage({ host, row }: Target, role?: number) {
+    return role === 0 && host.manage && host.status === "ready" && ["running", "exited"].includes(row.state)
+}
+
+export function Controls({ host, row, children }: Target & { children: ReactNode }) {
     const { t } = useTranslation()
     const { profile } = useAuth()
     const label = (k: string) => t("Docker.op." + k)
+    const permitted = canManage({ host, row }, profile?.role)
     const running = row.state === "running"
+    const bindings = Array.isArray(row.ports) ? row.ports.filter(p => p.PublicPort) : []
+    const binding = running && bindings.length === 1 && ["127.0.0.1", "::1"].includes(bindings[0].IP ?? "")
+        && ["tcp", "udp"].includes(bindings[0].Type) ? bindings[0] : undefined
     const [action, choose] = useState("")
     const [value, change] = useState("")
-    const [old, port] = useState("")
     const [confirm, type] = useState("")
-    const [busy, set] = useState(false)
+    const [busy, setBusy] = useState(false)
     const [reply, show] = useState<Reply>()
-    useEffect(() => {
-        const reset = () => { show(undefined); type("") }
-        document.addEventListener("visibilitychange",reset)
-        return () => document.removeEventListener("visibilitychange",reset)
-    }, [])
-    const editable = ["memory","cpu","port"].includes(action)
+    const [seconds, tick] = useState(0)
+    const until = useRef(0)
+    const request = useRef(0)
     const preview = reply?.code === "preview"
-    const send = async () => {
-        set(true)
-        try {
-            const r = await fetcher<Reply>(FetcherMethod.POST, "/api/v1/server/" + host.id + "/containers/control", {
-                action, id: row.id, name: row.name, old: Number(old), value, token: reply?.token, confirm,
-            })
-            show(document.hidden ? undefined : r)
-        } catch { show({code:"unavailable"}) } finally { set(false); type("") }
+    const edit = edits.find(e => e.key === action)
+    const port = action === "port"
+    const deleting = action === "delete"
+    const valid = !edit || (action === "policy" ? !!value :
+        /^\d+$/.test(value) && Number(value) >= edit.min! && Number(value) <= edit.max! &&
+        (!port || (!!binding && Number(value) !== binding.PublicPort)))
+
+    function reset() {
+        request.current++
+        setBusy(false)
+        show(undefined)
+        type("")
+        choose("")
+        change("")
     }
-    const kind = row.compose ? "Compose" : row.compose === false ? "Docker Run" : label("unknown")
-    if (profile?.role !== 0 || !host.manage || (!running && row.state !== "exited")) return <p className="text-xs text-muted-foreground">{kind} · {t("Docker.read")}</p>
-    return <section className="grid gap-2 rounded-lg border p-3 text-sm">
-        <strong>{kind}</strong>
-        <select aria-label={label("select")} className="rounded-md border bg-background p-2" disabled={busy} value={action} onChange={e => {
-            choose(e.target.value); change(""); port(""); show(undefined); type("")
-        }}>
-            <option value="">{label("select")}</option>
-            {[...(running ? ["stop","restart","port"] : ["start","delete"]), "policy","cpu","memory"].map(k => <option key={k} value={k}>{label(k)}</option>)}
-        </select>
-        {action === "policy" && <select aria-label={label(action)} disabled={busy || preview} className="rounded-md border bg-background p-2" value={value} onChange={e=>change(e.target.value)}>
-            {["","no","always","unless-stopped","on-failure"].map(k=><option key={k} value={k}>{k || "—"}</option>)}
-        </select>}
-        {action === "port" && <Input type="number" placeholder={label("old")} disabled={busy || preview} value={old} onChange={e=>port(e.target.value)} />}
-        {editable && <Input type="number" disabled={busy || preview} placeholder={label(action)} value={value} onChange={e=>change(e.target.value)} />}
-        {reply && <div role="status">{label(reply.code)} {preview && <p>{label(action)} · {reply.before} → {reply.after} · {label("warn")}</p>}</div>}
-        {preview && action === "delete" && <label>{label("loss")}<Input value={confirm} onChange={e=>type(e.target.value)} autoComplete="off" /></label>}
-        {action && <Button variant={action==="delete"?"destructive":"outline"} disabled={busy || (preview && action==="delete" && confirm!==row.name) || ((editable||action==="policy")&&!value) || (action==="port"&&!old)} onClick={send}>
-            {label(preview ? "apply" : "plan")}
-        </Button>}
+    useEffect(() => {
+        reset()
+        document.addEventListener("visibilitychange", reset)
+        return () => {
+            request.current++
+            document.removeEventListener("visibilitychange", reset)
+        }
+    }, [permitted, profile?.id])
+    useEffect(() => {
+        if (!preview || busy) return
+        const timer = window.setInterval(() => {
+            const left = Math.ceil((until.current - Date.now()) / 1000)
+            if (left <= 0) {
+                show({ code: "expired" })
+                type("")
+            } else tick(left)
+        }, 500)
+        return () => window.clearInterval(timer)
+    }, [preview, busy])
+
+    async function send(next: string) {
+        if (busy || !permitted || document.hidden) return
+        if (preview && (!reply.token || until.current <= Date.now())) {
+            show({ code: "expired" })
+            return
+        }
+        choose(next)
+        setBusy(true)
+        const seq = ++request.current
+        const deadline = Date.now() + 25000
+        try {
+            const result = await fetcher<Reply>(FetcherMethod.POST, "/api/v1/server/" + host.id + "/containers/control", {
+                action: next, id: row.id, name: row.name, old: next === "port" ? binding?.PublicPort : 0,
+                value, token: reply?.token, confirm,
+            })
+            if (seq !== request.current || document.hidden) return
+            if (result.code === "preview") {
+                until.current = deadline
+                tick(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
+                if (preview || !result.token || deadline <= Date.now()) return show({ code: "expired" })
+            }
+            show(result)
+        } catch {
+            if (seq === request.current) show({ code: "unavailable" })
+        } finally {
+            if (seq === request.current) { setBusy(false); type("") }
+        }
+    }
+    if (!permitted) return <>{children}<p className="border-t pt-3 text-xs text-muted-foreground">
+        {t("Docker.read")} · {label(profile?.role !== 0 ? "needAdmin" : !host.manage ? "disabled" : "wrongState")}
+    </p></>
+    if (!action) return <>{children}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+            <strong>{label("actions")}</strong>
+            <div className="flex gap-2">
+                {running && <Button variant="outline" size="sm" onClick={() => send("restart")}><RotateCcw />{label("restart")}</Button>}
+                <Button variant="outline" size="sm" onClick={() => send(running ? "stop" : "start")}>
+                    {running ? <Square /> : <Play />}{label(running ? "stop" : "start")}
+                </Button>
+            </div>
+        </div>
+        <section className="min-w-0 text-sm">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+                <strong>{label("edit")}</strong>
+                {row.compose && <small className="text-muted-foreground">{label("syncFile")}</small>}
+            </div>
+            <div className="divide-y rounded-lg border">
+                {edits.map(({key, icon: Icon, min, max}) => <button key={key}
+                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground"
+                    disabled={key === "port" && !binding} onClick={() => choose(key)}>
+                    <Icon className="size-4 shrink-0 text-muted-foreground" />
+                    {key === "port" ? t("Docker.bindings") : label(key)}
+                    <span className="ml-auto text-right text-xs text-muted-foreground">
+                        {key === "port" ? (binding ? <span className="rounded bg-amber-100 px-1.5 py-1 text-amber-900">{label("rebuild")}</span> : label("loopback"))
+                            : min ? min + "–" + max : label("inPlace")}
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </button>)}
+            </div>
+        </section>
+        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+            {label("stoppedOnly")}
+            <Button variant="outline" size="sm" disabled={running} onClick={() => send("delete")}><Trash2 />{label("delete")}</Button>
+        </div>
+    </>
+    const format = (v?: string) => port && binding
+        ? (binding.IP === "::1" ? "[::1]" : binding.IP) + ":" + v + " → " + binding.PrivatePort + "/" + binding.Type
+        : v || "—"
+    const warning = deleting ? "loss" : port ? "interrupt" : "warn"
+    return <section className="grid min-w-0 gap-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">{label(action)}</h3>
+            {preview && !busy && <span className="rounded bg-amber-100 px-2 py-1 text-xs tabular-nums text-amber-900">
+                {t("Docker.op.expires", { seconds })}
+            </span>}
+        </div>
+        {reply && !preview ? <p role="status">{label(reply.code)}</p> : <>
+            {preview ? <dl className="divide-y rounded-lg border">
+                {[["before",reply.before],["after",reply.after]].map(([key, val], i) =>
+                    <div key={key} className={"grid grid-cols-[28%_1fr] gap-2 p-3 " + (i ? "bg-emerald-500/10" : "")}>
+                        <dt>{label(key!)}</dt><dd className="break-all font-mono text-xs">{format(val)}</dd>
+                    </div>)}
+            </dl> : edit && <>
+                {port && <div className="flex flex-wrap justify-between gap-2 rounded-md bg-muted p-3">
+                    {label("before")}<code>{format(String(binding?.PublicPort))}</code>
+                </div>}
+                {action === "policy" ? <select aria-label={label(action)} disabled={busy} className="rounded-md border bg-background p-2"
+                    value={value} onChange={e => change(e.target.value)}>
+                    {["","no","always","unless-stopped","on-failure"].map(k => <option key={k} value={k}>{k || "—"}</option>)}
+                </select> : <Input autoFocus type="number" aria-label={label(action)} min={edit.min} max={edit.max}
+                    placeholder={edit.min + "–" + edit.max} disabled={busy} value={value} onChange={e => change(e.target.value)} />}
+            </>}
+            <div className="space-y-1 rounded-lg bg-amber-500/10 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
+                {port && <strong className="block">{label("rebuild")}</strong>}
+                {label(warning)} {edit && (reply?.compose ?? row.compose) && label("syncFile")}
+            </div>
+            {preview && deleting && <Input aria-label={label("loss")} placeholder={row.name} value={confirm} disabled={busy}
+                onChange={e => type(e.target.value)} autoComplete="off" />}
+            {preview && <p className="text-xs text-muted-foreground">{label("recheck")}</p>}
+        </>}
+        <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
+            {busy && <span role="status" className="mr-auto">{t("Loading")}</span>}
+            <Button variant="outline" disabled={busy} onClick={() => preview && edit ? show(undefined) : reset()}>{label("back")}</Button>
+            {(!reply || preview) && <Button variant={deleting ? "destructive" : "default"}
+                disabled={busy || !valid || (preview && deleting && confirm !== row.name)} onClick={() => send(action)}>
+                {label(preview ? (port ? "applyPort" : "apply") : "plan")}
+            </Button>}
+        </div>
     </section>
 }

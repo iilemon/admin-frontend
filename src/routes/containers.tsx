@@ -1,4 +1,5 @@
-import { Controls, Visibility } from "@/components/docker-control"
+import { useAuth } from "@/hooks/useAuth"
+import { canManage, Controls, Visibility } from "@/components/docker-control"
 import { DockerUptime } from "@/components/docker-uptime"
 import { DockerNetwork } from "@/components/docker-network"
 import { Button } from "@/components/ui/button"
@@ -44,38 +45,50 @@ function Status({ value }: { value: string }) {
     </span>
 }
 
+function origin(row: Container) {
+    return row.compose ? "Compose" : row.compose === false ? "Docker Run" : null
+}
+
 function Details({ entry, close }: { entry: Entry; close: () => void }) {
     const { t } = useTranslation()
     const { row, host } = entry
     const changes = host.changes?.filter(c => c.id === row.id) ?? []
-    const fields = [
-        ["hosts", host.name + " · #" + host.id], ["image", row.image],
-        ["cid", row.id], ["ago", timestamp(host.updated_at)],
-    ]
     return <Dialog open onOpenChange={open => { if (!open) close() }}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-xl max-h-[85dvh] overflow-y-auto rounded-lg">
-            <DialogHeader className="min-w-0 text-left">
-                <DialogTitle className="flex items-center gap-2 break-all pr-5"><Box className="size-5 shrink-0" />{row.name}</DialogTitle>
-                <DialogDescription>{t("Docker.details")}</DialogDescription>
+        <DialogContent className="max-h-[94dvh] max-w-[650px] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-t-2xl px-4 py-5 max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 sm:px-6">
+            <DialogHeader className="min-w-0 border-b pb-4 text-left">
+                <DialogTitle className="flex flex-wrap items-center gap-2 break-all pr-6">
+                    <Box className="size-5 shrink-0" />{row.name}<Status value={row.state} />
+                </DialogTitle>
+                <DialogDescription className="flex flex-wrap items-center gap-2 break-all text-xs">
+                    <Server className="size-4" />{host.name} #{host.id}
+                    <span className="rounded border px-1.5 py-0.5">{origin(row) ?? t("Docker.op.unknown")}</span>
+                    <code>{row.id.slice(0,12)}</code>
+                </DialogDescription>
             </DialogHeader>
-            <div className="flex flex-wrap gap-2">
-                <Status value={row.state} />
-                {row.health && <Status value={row.health} />}
-            </div>
-            <DockerUptime row={row} now={host.server_time} />
-            <dl className="min-w-0 space-y-3 border-y py-4 text-sm">
-                {fields.map(([key, value]) => <div key={key} className="grid grid-cols-[30%_1fr] gap-2">
-                    <dt className="text-muted-foreground">{t("Docker." + key)}</dt>
-                    <dd className={cn("break-all", key === "cid" && "font-mono text-xs leading-5")}>{value}</dd>
-                </div>)}
-            </dl>
-            <DockerNetwork row={row} />
-            <Controls key={[host.id,row.id,row.name,row.state,host.version].join("/")} host={host} row={row} />
-            <h3 className="font-semibold">{t("Docker.recent")}</h3>
-            {!changes.length && <p className="text-sm text-muted-foreground">{t("Docker.noHistory")}</p>}
-            {changes.map((event, i) => <div key={i} className="flex justify-between gap-2 text-sm">
-                <span>{t("Docker." + event.kind)}</span><span className="text-muted-foreground">{timestamp(event.at)}</span>
-            </div>)}
+            <Controls key={[host.id,row.id,row.name,row.state,host.version].join("/")} host={host} row={row}>
+                <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3 text-xs">
+                    <div className="space-y-1">
+                        <dt className="text-muted-foreground">{t("Docker.image")}</dt>
+                        <dd className="break-all font-mono leading-5">{row.image}</dd>
+                    </div>
+                    <DockerNetwork row={row} grid />
+                    <div className="space-y-1">
+                        <dt className="text-muted-foreground">{t("Docker.healthTitle")}</dt>
+                        <dd>{row.health ? <Status value={row.health} /> : t("Docker.nocheck")}</dd>
+                    </div>
+                </dl>
+                <DockerUptime row={row} now={host.server_time} />
+                <details className="space-y-2 text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">{t("Docker.op.more")}</summary>
+                    <p className="break-all font-mono">{t("Docker.cid")} · {row.id}</p>
+                    <p>{t("Docker.ago")} · {timestamp(host.updated_at)}</p>
+                    <h3 className="font-semibold">{t("Docker.recent")}</h3>
+                    {!changes.length && <p className="text-sm text-muted-foreground">{t("Docker.noHistory")}</p>}
+                    {changes.map((event, i) => <div key={i} className="flex justify-between gap-2 text-sm">
+                        <span>{t("Docker." + event.kind)}</span><span className="text-muted-foreground">{timestamp(event.at)}</span>
+                    </div>)}
+                </details>
+            </Controls>
         </DialogContent>
     </Dialog>
 }
@@ -83,12 +96,14 @@ function Details({ entry, close }: { entry: Entry; close: () => void }) {
 function InventoryRow({ entry, open }: { entry: Entry; open: () => void }) {
     const { t } = useTranslation()
     const { row, host } = entry
+    const { profile } = useAuth()
     return <TableRow onClick={open} className="cursor-pointer">
         <TableCell className="min-w-0 px-3 py-3">
             <button onClick={e => { e.stopPropagation(); open() }} className="flex w-full min-w-0 items-center gap-2 text-left font-medium hover:underline">
                 <Box className="size-4 shrink-0 text-muted-foreground" />
                 <span className="truncate" title={row.name}>{row.name}</span>
             </button>
+            {origin(row) && <span className="ml-6 text-xs text-muted-foreground">{origin(row)}</span>}
             <div className="mt-1 truncate text-xs text-muted-foreground md:hidden">{host.name} · #{host.id}</div>
             <div className="mt-1 truncate text-xs text-muted-foreground md:hidden">{row.image}</div>
         </TableCell>
@@ -106,6 +121,7 @@ function InventoryRow({ entry, open }: { entry: Entry; open: () => void }) {
         <TableCell className="hidden px-2 py-3 md:table-cell">
             {row.health ? <Status value={row.health} /> : <span className="text-xs text-muted-foreground">{t("Docker.nocheck")}</span>}
         </TableCell>
+        <TableCell className="hidden text-xs lg:table-cell">{canManage(entry, profile?.role) ? t("Docker.op.manage") : t("Docker.read")}</TableCell>
         <TableCell className="p-0 text-muted-foreground"><ChevronRight aria-hidden className="size-4" /></TableCell>
     </TableRow>
 }
@@ -229,6 +245,7 @@ export default function Containers() {
                         <TableHead className="hidden px-3 md:table-cell">{label("image")}</TableHead>
                         <TableHead className="w-28 px-2">{label("stateTitle")}</TableHead>
                         <TableHead className="hidden w-28 px-2 md:table-cell">{label("healthTitle")}</TableHead>
+                        <TableHead className="hidden w-24 lg:table-cell">{label("op.access")}</TableHead>
                         <TableHead className="w-7 p-0"><span className="sr-only">{label("details")}</span></TableHead>
                     </TableRow></TableHeader>
                     <TableBody>{filtered.slice(offset,offset+15).map(e =>
