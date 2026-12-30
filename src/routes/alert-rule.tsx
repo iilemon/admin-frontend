@@ -47,7 +47,8 @@ function RuleList({ docker }: { docker: boolean }) {
 
     const { data, mutate, error, isLoading } = useSWR<ModelAlertRule[]>(
         docker ? alertList : "/api/v1/alert-rule",
-        swrFetcher,
+        // A successful empty list omits data in the dashboard's JSON envelope.
+        async (path: string) => (await swrFetcher<ModelAlertRule[]>(path)) ?? [],
     )
 
     useEffect(() => {

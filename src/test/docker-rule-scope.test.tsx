@@ -15,7 +15,7 @@ vi.mock("@/components/header-button-group", () => ({ HeaderButtonGroup: ({childr
 vi.mock("@/components/copy-button", () => ({ CopyButton: ({text}: {text: string}) => <button>{text}</button> }))
 vi.mock("@/components/docker-alert", () => ({
     DockerAlert: ({data, mutate}: {data?: {name: string}; mutate: () => Promise<unknown>}) =>
-        data ? <input aria-label="editor" defaultValue={data.name} onChange={() => { void mutate().catch(() => {}) }} /> : null,
+        data ? <input aria-label="editor" defaultValue={data.name} onChange={() => { void mutate().catch(() => {}) }} /> : <button>new container alert</button>,
 }))
 vi.mock("@/lib/i18n", () => ({ default: { t: (key: string) => key } }))
 vi.mock("react-i18next", () => {
@@ -24,6 +24,14 @@ vi.mock("react-i18next", () => {
 })
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); load.mockReset() })
+test("allow the first rule after an empty successful response with omitted data", async () => {
+    auth.profile = { id: 1, role: 0 }
+    load.mockResolvedValueOnce(undefined)
+    render(<AlertRulePage />)
+    expect(await screen.findByText("new container alert")).toBeTruthy()
+    expect(load).toHaveBeenCalledWith("/api/v1/alert-rule?docker=1")
+})
+
 const rows = [{ id: 2, name: "private rule", rules: [{type: "docker", docker: {name: "internal-api"}}] }]
 test.each(["account", "logout", "failure"])("private rules, selection and editor expire on %s", async event => {
     const channels = new Set<{onmessage?: () => void}>()
