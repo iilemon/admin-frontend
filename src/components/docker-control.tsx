@@ -29,6 +29,7 @@ export function Visibility() {
         }}>{["hidden","authorized","public"].map(k => <option key={k} value={k}>{t("Docker." + k)}</option>)}</select>
     </label>
 }
+
 type Reply = { code: string; token?: string; before?: string; after?: string; compose?: boolean }
 const edits = [
     { key: "port", icon: ArrowRightLeft, min: 1024, max: 65535 },
@@ -55,7 +56,7 @@ export function Controls({ host, row, children }: Target & { children: ReactNode
     const [action, choose] = useState("")
     const [value, change] = useState("")
     const [confirm, type] = useState("")
-    const [busy, setBusy] = useState(false)
+    const [busy, setBusy] = useState(false) // Disable repeat confirmation while a result is pending.
     const [reply, show] = useState<Reply>()
     const [seconds, tick] = useState(0)
     const until = useRef(0)
