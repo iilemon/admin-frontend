@@ -9,7 +9,7 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ profile: { role: 0 } }) })
 vi.mock("@/hooks/useServer", () => ({ useServer: () => ({ servers: [{ id: 7, name: "north" }, { id: 8, name: "south" }] }) }))
 vi.mock("@/hooks/useNotfication", () => ({ useNotification: () => ({ notifierGroup: [{ group: { id: 1, name: "group" } }] }) }))
 vi.mock("@/components/docker-entry", () => ({ useDockerEnabled: () => true }))
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }))
+vi.mock("react-i18next", () => ({ initReactI18next: { type: "3rdParty", init: () => undefined }, useTranslation: () => ({ t: (k: string) => k }) }))
 vi.mock("@/components/ui/select", () => ({
     Select: ({ value, onValueChange, children }: { value: string; onValueChange: (v: string) => void; children: ReactNode }) =>
         <select value={value} onChange={e => onValueChange(e.target.value)}>{children}</select>,
