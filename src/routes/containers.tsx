@@ -175,7 +175,7 @@ export default function Containers() {
             <div className="flex items-center gap-3">
                 <h1 className="text-3xl font-bold tracking-tight">{label("fleet")}</h1>
                 <span className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground">
-                    <Eye className="size-3.5" />{label("fleet")}
+                    <Eye className="size-3.5" />{label("hosts")} · {all.length}
                 </span>
             </div>
             <div className="flex items-center gap-3">

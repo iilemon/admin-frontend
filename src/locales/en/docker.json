@@ -31,6 +31,7 @@
         },
         "scope": "Monitor",
         "allTargets": "All containers on this server, including future ones",
+        "specific": "Choose container or image",
         "choose": "Choose or type a container name, or match an image",
         "fleet": "Containers",
         "read": "Read only",
