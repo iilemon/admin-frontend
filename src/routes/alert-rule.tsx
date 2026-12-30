@@ -1,4 +1,4 @@
-import { deleteAlertRules } from "@/api/alert-rule"
+import { alertList, deleteSelection } from "@/lib/docker-rules"
 import { swrFetcher } from "@/api/api"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { AlertRuleCard } from "@/components/alert-rule"
@@ -27,7 +27,7 @@ export default function AlertRulePage() {
     const { t } = useTranslation()
 
     const { data, mutate, error, isLoading } = useSWR<ModelAlertRule[]>(
-        "/api/v1/alert-rule",
+        alertList,
         swrFetcher,
     )
 
@@ -117,9 +117,10 @@ export default function AlertRulePage() {
                     const s = row.original
                     return (
                         <ActionButtonGroup
+                            key={s.updated_at}
                             className="flex gap-2"
                             delete={{
-                                fn: deleteAlertRules,
+                                fn: deleteSelection([s]),
                                 id: s.id,
                                 mutate: mutate,
                             }}
@@ -134,7 +135,8 @@ export default function AlertRulePage() {
     )
 
     const dataCache = useMemo(() => {
-        return data ?? []
+        // A downgraded backend may emit a rule type without its condition.
+        return (data ?? []).filter(row => !row.rules?.some(r => r.type === "docker" && !("docker" in r && r.docker)))
     }, [data])
 
     const table = useTable({
@@ -146,17 +148,18 @@ export default function AlertRulePage() {
         getRowId: (row) => String(row.id),
     })
 
-    const selectedRows = table.getSelectedRowModel().rows
+    const selection = table.getSelectedRowModel().rows.map(r => r.original)
 
     return (
         <div className="px-3">
             <div className="flex mt-6 mb-4">
                 <NotificationTab className="flex-1 mr-4 sm:max-w-[40%]" />
                 <HeaderButtonGroup
+                    key={selection.map(r => r.id + ":" + r.updated_at).join(",")}
                     className="flex ml-auto self-end sm:self-auto gap-2 flex-wrap shrink-0"
                     delete={{
-                        fn: deleteAlertRules,
-                        id: selectedRows.map((r) => r.original.id),
+                        fn: deleteSelection(selection),
+                        id: selection.map(r => r.id),
                         mutate: mutate,
                         clearSelection: () => table.resetRowSelection(),
                     }}

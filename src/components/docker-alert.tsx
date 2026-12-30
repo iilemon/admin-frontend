@@ -1,5 +1,6 @@
 import {inventory,watchDockerViews} from "@/lib/docker-keys"
-import { createAlertRule, updateAlertRule } from "@/api/alert-rule"
+import { updateContainerRule } from "@/lib/docker-rules"
+import { createAlertRule } from "@/api/alert-rule"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -91,12 +92,13 @@ function Editor({ data, mutate, close }: Props & { close: () => void }) {
                 }
                 setBusy(true)
                 try {
-                    if (data) await updateAlertRule(data.id, payload)
+                    if (data) await updateContainerRule(data, payload)
                     else await createAlertRule(payload)
                     close()
                     void mutate()
                 } catch {
-                    toast.error(t("Error"))
+                    toast.error(t("Docker.conflict"))
+                    void mutate()
                 } finally {
                     setBusy(false)
                 }
