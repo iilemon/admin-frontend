@@ -1,65 +1,69 @@
 import { fetcher, FetcherMethod } from "@/api/api"
 import { inventory, watchDockerViews } from "./docker-keys"
 
-// One bounded request at a time, including the plain GET after a bad patch.
-// The picker is a one-shot read. Only the open server dialog polls for changes.
-export function observeInventory(id: number, publish: (page?: Inventory | null) => void, poll = false) {
-    let cached: Inventory | undefined
+// One in-flight read, one timer and one authorized base per open view.
+// Hiding or revoking a view drops its base. Even an unresponsive fetch
+// cannot block the next cycle or restore data after the deadline.
+export function observeDocker<T>(
+    read: (signal: AbortSignal, previous?: T) => Promise<T>,
+    publish: (page?: T | null) => void,
+    period: number,
+    timeout = 10000,
+) {
+    let cached: T | undefined
     let pending: AbortController | undefined
     let timer: ReturnType<typeof setTimeout>
-    const path = "/api/v1/server/" + id + "/containers?"
     function cancel() {
         clearTimeout(timer)
         pending?.abort()
         pending = undefined
     }
-    function clear() {
+    function finish(page?: T | null) {
         cancel()
-        cached = undefined
-        publish()
-    }
-    function finish(page: Inventory | null) {
-        cancel()
-        cached = poll && page ? page : undefined
+        cached = period ? page ?? undefined : undefined
         publish(page)
-        if (poll) timer = setTimeout(refresh, 10000)
+        if (period && page !== undefined) timer = setTimeout(refresh, period)
     }
+    function clear() { finish() }
     async function refresh() {
         if (document.hidden) return clear()
         cancel()
         const task = new AbortController()
         pending = task
-        timer = setTimeout(() => finish(null), 10000)
-        const read = (query: string) => fetcher<Inventory>(FetcherMethod.GET, path + query, undefined, task.signal)
+        timer = setTimeout(() => finish(null), timeout)
         try {
-            const suffix = cached?.version ? "&version=" + encodeURIComponent(cached.version) : ""
-            const raw = await read(poll ? "patch=1&keys=1" + suffix : "keys=1")
-            if (task.signal.aborted) return
-            let page: Inventory
-            try {
-                page = mergePage(cached, inventory(raw))
-            } catch {
-                if (!cached) throw new Error("Invalid initial page")
-                cached = undefined
-                publish()
-                const full = await read("keys=1")
-                if (task.signal.aborted) return
-                page = mergePage(undefined, inventory(full))
-            }
-            finish(page)
+            const page = await read(task.signal, cached)
+            if (!task.signal.aborted) finish(page)
         } catch {
             if (!task.signal.aborted) finish(null)
         }
     }
     const unwatch = watchDockerViews(clear, refresh)
     document.addEventListener("visibilitychange", refresh)
-    publish()
     void refresh()
-    return () => {
+    function close() {
         unwatch()
         cancel()
         document.removeEventListener("visibilitychange", refresh)
     }
+    return { refresh, close }
+}
+
+export function observeInventory(id: number, publish: (page?: Inventory | null) => void, poll = false) {
+    const path = "/api/v1/server/" + id + "/containers?"
+    publish()
+    return observeDocker<Inventory>(async (signal, previous) => {
+        const read = (query: string) => fetcher<Inventory>(FetcherMethod.GET, path + query, undefined, signal)
+        const suffix = previous?.version ? "&version=" + encodeURIComponent(previous.version) : ""
+        const raw = await read(poll ? "patch=1&keys=1" + suffix : "keys=1")
+        try {
+            return mergePage(previous, inventory(raw))
+        } catch (error) {
+            if (!previous || signal.aborted) throw error
+            publish()
+            return mergePage(undefined, inventory(await read("keys=1")))
+        }
+    }, publish, poll ? 10000 : 0).close
 }
 
 export interface Inventory {

@@ -26,6 +26,44 @@ afterEach(() => {
     fetcher.mockReset()
 })
 
+test("management requires a positive capability and edits degrade independently of lifecycle controls", () => {
+    const view = render(<Controls host={{ ...host, manage: undefined }} row={row}>info</Controls>)
+    expect(screen.queryByRole("button")).toBeNull()
+    const ports = [{ IP: "127.0.0.1", PublicPort: 8123, PrivatePort: 80, Type: "tcp" }]
+    const sample = { ...row, compose: true, ports, network_mode: "bridge" }
+    const show = (change: Partial<typeof sample> & {health?: string}) =>
+        view.rerender(<Controls host={host} row={{...sample, ...change}}>info</Controls>)
+    const edit = (key: string) => screen.getByRole("button", {name: new RegExp(key)})
+    show({ network_mode: "host" })
+    expect(screen.queryByRole("button")).toBeNull()
+    show({ network_mode: "container:other" })
+    expect(screen.queryByRole("button")).toBeNull()
+    show({ health: "starting" })
+    expect(button("restart").hasAttribute("disabled")).toBe(false)
+    expect(edit("Docker.op.cpu").hasAttribute("disabled")).toBe(true)
+    show({ network_mode: "project_network" })
+    expect(edit("Docker.bindings").hasAttribute("disabled")).toBe(true)
+    expect(edit("Docker.op.policy").hasAttribute("disabled")).toBe(false)
+    show({ health: "healthy" })
+    expect(edit("Docker.bindings").hasAttribute("disabled")).toBe(false)
+    show({ ports: [...ports, ...ports] })
+    expect(edit("Docker.bindings").hasAttribute("disabled")).toBe(true)
+    expect(fetcher).not.toHaveBeenCalled()
+})
+
+test("a refused Compose edit never enables confirmation or disables other actions", async () => {
+    fetcher.mockResolvedValueOnce({ code: "refused" })
+    render(<Controls host={host} row={{...row, compose:true}}>info</Controls>)
+    fireEvent.click(screen.getByRole("button", {name: /Docker.op.policy/}))
+    fireEvent.change(screen.getByRole("combobox"), {target: {value: "always"}})
+    await act(async () => { fireEvent.click(button("plan")) })
+    expect(screen.getByRole("status").textContent).toContain("refused")
+    expect(screen.queryByText("Docker.op.apply")).toBeNull()
+    fireEvent.click(button("back"))
+    expect(button("stop").hasAttribute("disabled")).toBe(false)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
 test("deletion requires the stopped target name and the issued preview", async () => {
     fetcher.mockResolvedValueOnce(preview).mockResolvedValueOnce({code:"done"})
     render(<Controls host={host} row={{ ...row, state: "exited" }}>info</Controls>)

@@ -1,7 +1,5 @@
 import { alertList, deleteSelection } from "@/lib/docker-rules"
-import { watchDockerViews } from "@/lib/docker-keys"
-import { useAuth } from "@/hooks/useAuth"
-import { useDockerEnabled } from "@/components/docker-entry"
+import { DockerRuleScope } from "@/components/docker-route"
 import { swrFetcher } from "@/api/api"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { AlertRuleCard } from "@/components/alert-rule"
@@ -21,25 +19,13 @@ import {
 import { selectableTableFeatures } from "@/lib/table"
 import { ModelAlertRule, triggerModes } from "@/types"
 import { ColumnDef, flexRender, useTable } from "@tanstack/react-table"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
-import useSWR, { SWRConfig } from "swr"
-
-// Never share a rule list, selections or an editor across authentication epochs.
-// A detached provider also isolates responses that finish after logout.
-const privateCache = { provider: () => new Map() }
+import useSWR from "swr"
 
 export default function AlertRulePage() {
-    const { profile } = useAuth()
-    const enabled = useDockerEnabled()
-    const [epoch, reset] = useState(0)
-    useEffect(() => watchDockerViews(() => reset(n => n + 1), () => {}), [])
-    if (!profile) return null
-    const docker = enabled && profile.role === 0
-    return <SWRConfig key={[profile.id, profile.role, epoch].join("/")} value={privateCache}>
-        <RuleList docker={docker} />
-    </SWRConfig>
+    return <DockerRuleScope list={RuleList} />
 }
 
 function RuleList({ docker }: { docker: boolean }) {

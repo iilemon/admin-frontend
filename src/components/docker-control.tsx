@@ -4,7 +4,7 @@ import { FetcherMethod, fetcher } from "@/api/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
-import type { Container, NodeView } from "@/hooks/useDockerFleet"
+import { currentHealth, type Container, type NodeView } from "@/hooks/useDockerFleet"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -51,7 +51,7 @@ export function useControlReceipts(nodes: NodeView[] | null | undefined) {
     const [items, setItems] = useState<Receipt[]>([])
     useEffect(() => watchDockerViews(() => setItems([]), () => {}), [])
     const allowed = useCallback((node: number) =>
-        profile?.role === 0 && nodes?.some(n => n.id === node && n.manage && n.status === "ready"),
+        profile?.role === 0 && nodes?.some(n => n.id === node && n.manage === true && n.status === "ready"),
         [nodes, profile?.role])
     useEffect(() => {
         if (document.hidden) return
@@ -80,18 +80,28 @@ function outcome(code: string) {
     return ["done", "reverted", "refused", "conflict", "uncertain"].includes(code) ? code : "uncertain"
 }
 
-export function canManage({ host, row }: Target, role?: number) {
-    return role === 0 && host.manage && host.status === "ready" && ["running", "exited"].includes(row.state)
+function readOnlyReason({ host, row }: Target, role?: number) {
+    if (role !== 0) return "needAdmin"
+    if (host.manage !== true || host.status !== "ready") return "disabled"
+    if (!["running", "exited"].includes(row.state)) return "wrongState"
+    if (row.network_mode === "host" || row.network_mode?.startsWith("container:")) return "network"
+}
+
+export function canManage(target: Target, role?: number) {
+    return !readOnlyReason(target, role)
 }
 
 export function Controls({ host, row, children, register }: Target & { children: ReactNode; register?: RegisterConfirmation }) {
     const { t } = useTranslation()
     const { profile } = useAuth()
     const label = (k: string) => t("Docker.op." + k)
-    const permitted = canManage({ host, row }, profile?.role)
+    const reason = readOnlyReason({ host, row }, profile?.role)
+    const health = currentHealth(row)
+    const editBlocked = !!health && health !== "healthy"
     const running = row.state === "running"
     const bindings = Array.isArray(row.ports) ? row.ports.filter(p => p.PublicPort) : []
-    const binding = running && bindings.length === 1 && ["127.0.0.1", "::1"].includes(bindings[0].IP ?? "")
+    const bridge = ["bridge", "default"].includes(row.network_mode ?? row.network ?? "")
+    const binding = running && bridge && bindings.length === 1 && ["127.0.0.1", "::1"].includes(bindings[0].IP ?? "")
         && ["tcp", "udp"].includes(bindings[0].Type) ? bindings[0] : undefined
     const [action, choose] = useState("")
     const [value, change] = useState("")
@@ -105,7 +115,7 @@ export function Controls({ host, row, children, register }: Target & { children:
     const edit = edits.find(e => e.key === action)
     const port = action === "port"
     const deleting = action === "delete"
-    const valid = !edit || (action === "policy" ? !!value :
+    const valid = !edit || !editBlocked && (action === "policy" ? !!value :
         /^\d+$/.test(value) && Number(value) >= edit.min! && Number(value) <= edit.max! &&
         (!port || (!!binding && Number(value) !== binding.PublicPort)))
 
@@ -124,7 +134,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             request.current++
             document.removeEventListener("visibilitychange", reset)
         }
-    }, [permitted, profile?.id])
+    }, [reason, profile?.id, editBlocked, binding?.PublicPort])
     useEffect(() => {
         if (!preview || busy) return
         const timer = window.setInterval(() => {
@@ -138,7 +148,7 @@ export function Controls({ host, row, children, register }: Target & { children:
     }, [preview, busy])
 
     async function send(next: string) {
-        if (busy || !permitted || document.hidden) return
+        if (busy || reason || !valid || document.hidden) return
         if (preview && (!reply.token || until.current <= Date.now())) {
             show({ code: "expired" })
             return
@@ -156,19 +166,14 @@ export function Controls({ host, row, children, register }: Target & { children:
                 action: next, id: row.id, name: row.name, old: next === "port" ? binding?.PublicPort : 0,
                 value, token: reply?.token, confirm,
             }, task.signal)
-            if (preview) {
-                const code = outcome(result.code)
-                report?.(code)
-                if (seq === request.current && !document.hidden) show({ code })
-                return
-            }
+            const code = outcome(result.code)
+            report?.(code)
             if (seq !== request.current || document.hidden) return
-            if (result.code === "preview") {
-                until.current = deadline
-                tick(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
-                if (!result.token || deadline <= Date.now()) return show({ code: "expired" })
-            }
-            show(result.code === "preview" ? result : { code: outcome(result.code) })
+            if (preview || result.code !== "preview") return show({ code })
+            if (!result.token || deadline <= Date.now()) return show({ code: "expired" })
+            until.current = deadline
+            tick(Math.ceil((deadline - Date.now()) / 1000))
+            show(result)
         } catch {
             report?.("uncertain")
             if (seq === request.current) show({ code: preview ? "uncertain" : "unavailable" })
@@ -177,8 +182,8 @@ export function Controls({ host, row, children, register }: Target & { children:
             if (seq === request.current) { setBusy(false); type("") }
         }
     }
-    if (!permitted) return <>{children}<p className="border-t pt-3 text-xs text-muted-foreground">
-        {t("Docker.read")} · {label(profile?.role !== 0 ? "needAdmin" : !host.manage ? "disabled" : "wrongState")}
+    if (reason) return <>{children}<p className="border-t pt-3 text-xs text-muted-foreground">
+        {t("Docker.read")} · {label(reason)}
     </p></>
     if (!action) return <>{children}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
@@ -193,12 +198,12 @@ export function Controls({ host, row, children, register }: Target & { children:
         <section className="min-w-0 text-sm">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                 <strong>{label("edit")}</strong>
-                {row.compose && <small className="text-muted-foreground">{label("syncFile")}</small>}
+                {(editBlocked || row.compose) && <small className="text-muted-foreground">{label(editBlocked ? "health" : "syncFile")}</small>}
             </div>
             <div className="divide-y rounded-lg border">
                 {edits.map(({key, icon: Icon, min, max}) => <button key={key}
                     className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground"
-                    disabled={key === "port" && !binding} onClick={() => choose(key)}>
+                    disabled={editBlocked || (key === "port" && !binding)} onClick={() => choose(key)}>
                     <Icon className="size-4 shrink-0 text-muted-foreground" />
                     {key === "port" ? t("Docker.bindings") : label(key)}
                     <span className="ml-auto text-right text-xs text-muted-foreground">
