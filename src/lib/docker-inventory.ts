@@ -1,3 +1,67 @@
+import { fetcher, FetcherMethod } from "@/api/api"
+import { inventory, watchDockerViews } from "./docker-keys"
+
+// One bounded request at a time, including the plain GET after a bad patch.
+// The picker is a one-shot read. Only the open server dialog polls for changes.
+export function observeInventory(id: number, publish: (page?: Inventory | null) => void, poll = false) {
+    let cached: Inventory | undefined
+    let pending: AbortController | undefined
+    let timer: ReturnType<typeof setTimeout>
+    const path = "/api/v1/server/" + id + "/containers?"
+    function cancel() {
+        clearTimeout(timer)
+        pending?.abort()
+        pending = undefined
+    }
+    function clear() {
+        cancel()
+        cached = undefined
+        publish()
+    }
+    function finish(page: Inventory | null) {
+        cancel()
+        cached = poll && page ? page : undefined
+        publish(page)
+        if (poll) timer = setTimeout(refresh, 10000)
+    }
+    async function refresh() {
+        if (document.hidden) return clear()
+        cancel()
+        const task = new AbortController()
+        pending = task
+        timer = setTimeout(() => finish(null), 10000)
+        const read = (query: string) => fetcher<Inventory>(FetcherMethod.GET, path + query, undefined, task.signal)
+        try {
+            const suffix = cached?.version ? "&version=" + encodeURIComponent(cached.version) : ""
+            const raw = await read(poll ? "patch=1&keys=1" + suffix : "keys=1")
+            if (task.signal.aborted) return
+            let page: Inventory
+            try {
+                page = mergePage(cached, inventory(raw))
+            } catch {
+                if (!cached) throw new Error("Invalid initial page")
+                cached = undefined
+                publish()
+                const full = await read("keys=1")
+                if (task.signal.aborted) return
+                page = mergePage(undefined, inventory(full))
+            }
+            finish(page)
+        } catch {
+            if (!task.signal.aborted) finish(null)
+        }
+    }
+    const unwatch = watchDockerViews(clear, refresh)
+    document.addEventListener("visibilitychange", refresh)
+    publish()
+    void refresh()
+    return () => {
+        unwatch()
+        cancel()
+        document.removeEventListener("visibilitychange", refresh)
+    }
+}
+
 export interface Inventory {
     server_time?: number
     manage?: boolean

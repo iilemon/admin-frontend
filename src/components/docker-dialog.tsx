@@ -1,7 +1,7 @@
-import {inventory,watchDockerViews} from "@/lib/docker-keys"
+import { currentHealth } from "@/hooks/useDockerFleet"
 import { DockerUptime } from "@/components/docker-uptime"
 import { DockerNetwork } from "@/components/docker-network"
-import { fetcher, FetcherMethod } from "@/api/api"
+import { observeInventory, type Inventory } from "@/lib/docker-inventory"
 import {
     Dialog,
     DialogContent,
@@ -12,7 +12,6 @@ import {
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { mergePage, type Inventory } from "@/lib/docker-inventory"
 export { mergePage, type Inventory } from "@/lib/docker-inventory"
 
 const timestamp = (seconds: number) => new Date(seconds * 1000).toLocaleString()
@@ -22,54 +21,7 @@ export function DockerDialog({ id, onClose }: { id: number; onClose: () => void 
     // Keep private rows out of the global SWR cache. Closing the dialog or
     // losing access discards them, even if a request is still in flight.
     const [data, setData] = useState<Inventory | null>()
-    useEffect(() => {
-        let generation = 0
-        let cached: Inventory | undefined
-        setData(undefined)
-        let timer: ReturnType<typeof setTimeout>
-        async function refresh() {
-            const active = ++generation
-            clearTimeout(timer)
-            if (document.hidden) {
-                cached = undefined
-                setData(undefined)
-                return
-            }
-            try {
-                const suffix = cached?.version ? `&version=${encodeURIComponent(cached.version)}` : ""
-                const next = await fetcher<Inventory>(
-                    FetcherMethod.GET,
-                    `/api/v1/server/${id}/containers?patch=1&keys=1${suffix}`,
-                )
-                if (active !== generation) return
-                try {
-                    cached = mergePage(cached, inventory(next))
-                } catch {
-                    if (!cached) throw new Error("Invalid full page")
-                    cached = undefined
-                    setData(undefined)
-                    const full = await fetcher<Inventory>(FetcherMethod.GET, `/api/v1/server/${id}/containers?keys=1`)
-                    if (active !== generation) return
-                    cached = mergePage(undefined, inventory(full))
-                }
-                setData(cached)
-            } catch {
-                if (active !== generation) return
-                cached = undefined
-                if (active === generation) setData(null)
-            }
-            if (active === generation) timer = setTimeout(refresh, 10000)
-        }
-        const unwatch=watchDockerViews(()=>{generation++;clearTimeout(timer);cached=undefined;setData(undefined)},refresh)
-        void refresh()
-        document.addEventListener("visibilitychange", refresh)
-        return () => {
-            unwatch()
-            generation++
-            document.removeEventListener("visibilitychange", refresh)
-            clearTimeout(timer)
-        }
-    }, [id])
+    useEffect(() => observeInventory(id, setData, true), [id])
 
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -130,7 +82,7 @@ export function DockerDialog({ id, onClose }: { id: number; onClose: () => void 
                                             <DockerNetwork row={row} />
                                         </details>
                                     </td>
-                                    <td>{[row.state, row.health].filter(Boolean).join(" · ")}<DockerUptime row={row} now={data.server_time} /></td>
+                                    <td>{[row.state, currentHealth(row)].filter(Boolean).join(" · ")}<DockerUptime row={row} now={data.server_time} /></td>
                                 </tr>
                             ))}
                         </tbody>

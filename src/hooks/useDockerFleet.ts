@@ -6,8 +6,12 @@ export type NodeView = Inventory & { id: number; name: string }
 type Batch = { nodes: NodeView[]; next?: number; disabled?: boolean }
 export type Container = NonNullable<Inventory["containers"]>[number]
 
+export function currentHealth(row: Container) {
+    return row.state === "running" ? row.health : undefined
+}
+
 export function attention(row: Container) {
-    return row.health === "unhealthy" || ["dead", "restarting"].includes(row.state)
+    return currentHealth(row) === "unhealthy" || ["dead", "restarting"].includes(row.state)
 }
 
 // Replace the authorization manifest on every successful cycle. A missing

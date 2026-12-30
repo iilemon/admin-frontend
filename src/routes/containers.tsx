@@ -1,5 +1,5 @@
 import { useAuth } from "@/hooks/useAuth"
-import { canManage, Controls, Visibility } from "@/components/docker-control"
+import { canManage, Controls, Visibility, useControlReceipts, type RegisterConfirmation } from "@/components/docker-control"
 import { DockerUptime } from "@/components/docker-uptime"
 import { DockerNetwork } from "@/components/docker-network"
 import { Button } from "@/components/ui/button"
@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { attention, useDockerFleet, type Container, type NodeView } from "@/hooks/useDockerFleet"
+import { attention, currentHealth, useDockerFleet, type Container, type NodeView } from "@/hooks/useDockerFleet"
 import { cn } from "@/lib/utils"
 import { Box, Boxes, ChevronLeft, ChevronRight, CircleAlert, CirclePlay, Eye, RefreshCw, Search, Server, X } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -49,10 +49,11 @@ function origin(row: Container) {
     return row.compose ? "Compose" : row.compose === false ? "Docker Run" : null
 }
 
-function Details({ entry, close }: { entry: Entry; close: () => void }) {
+function Details({ entry, close, register }: { entry: Entry; close: () => void; register: RegisterConfirmation }) {
     const { t } = useTranslation()
     const { row, host } = entry
     const changes = host.changes?.filter(c => c.id === row.id) ?? []
+    const health = currentHealth(row)
     return <Dialog open onOpenChange={open => { if (!open) close() }}>
         <DialogContent className="max-h-[94dvh] max-w-[650px] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-t-2xl px-4 py-5 max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 sm:px-6">
             <DialogHeader className="min-w-0 border-b pb-4 text-left">
@@ -65,7 +66,7 @@ function Details({ entry, close }: { entry: Entry; close: () => void }) {
                     <code>{row.id.slice(0,12)}</code>
                 </DialogDescription>
             </DialogHeader>
-            <Controls key={[host.id,row.id,row.name,row.state,host.version].join("/")} host={host} row={row}>
+            <Controls key={[host.id,row.id,row.name,row.state,host.version].join("/")} host={host} row={row} register={register}>
                 <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3 text-xs">
                     <div className="space-y-1">
                         <dt className="text-muted-foreground">{t("Docker.image")}</dt>
@@ -74,7 +75,7 @@ function Details({ entry, close }: { entry: Entry; close: () => void }) {
                     <DockerNetwork row={row} grid />
                     <div className="space-y-1">
                         <dt className="text-muted-foreground">{t("Docker.healthTitle")}</dt>
-                        <dd>{row.health ? <Status value={row.health} /> : t("Docker.nocheck")}</dd>
+                        <dd>{health ? <Status value={health} /> : t("Docker.unreported")}</dd>
                     </div>
                 </dl>
                 <DockerUptime row={row} now={host.server_time} />
@@ -96,6 +97,7 @@ function Details({ entry, close }: { entry: Entry; close: () => void }) {
 function InventoryRow({ entry, open }: { entry: Entry; open: () => void }) {
     const { t } = useTranslation()
     const { row, host } = entry
+    const health = currentHealth(row)
     const { profile } = useAuth()
     return <TableRow onClick={open} className="cursor-pointer">
         <TableCell className="min-w-0 px-3 py-3">
@@ -115,11 +117,11 @@ function InventoryRow({ entry, open }: { entry: Entry; open: () => void }) {
             <div className="flex flex-col items-start gap-1">
                 <Status value={row.state} />
                 <DockerUptime row={row} now={host.server_time} compact />
-                {row.health && <span className="md:hidden"><Status value={row.health} /></span>}
+                {health && <span className="md:hidden"><Status value={health} /></span>}
             </div>
         </TableCell>
         <TableCell className="hidden px-2 py-3 md:table-cell">
-            {row.health ? <Status value={row.health} /> : <span className="text-xs text-muted-foreground">{t("Docker.nocheck")}</span>}
+            {health ? <Status value={health} /> : <span className="text-xs text-muted-foreground">{t("Docker.unreported")}</span>}
         </TableCell>
         <TableCell className="hidden text-xs lg:table-cell">{canManage(entry, profile?.role) ? t("Docker.op.manage") : t("Docker.read")}</TableCell>
         <TableCell className="p-0 text-muted-foreground"><ChevronRight aria-hidden className="size-4" /></TableCell>
@@ -151,6 +153,7 @@ function ChangeRow({ host, event }: { host: NodeView; event: Change }) {
 export default function Containers() {
     const { t } = useTranslation()
     const { nodes, busy, updated, refresh } = useDockerFleet()
+    const { register, notices } = useControlReceipts(nodes)
     const [selected, setSelected] = useState("")
     const [page, setPage] = useState(0)
     const [tab, setTab] = useState("list")
@@ -164,7 +167,7 @@ export default function Containers() {
     const query = search.trim().toLowerCase()
     const filtered = entries.filter(({ host, row }) =>
         (node === "*" || String(host.id) === node) &&
-        (state === "*" || row.state === state || (state === "issues" && attention(row)) || row.health === state) &&
+        (state === "*" || row.state === state || (state === "issues" && attention(row)) || currentHealth(row) === state) &&
         [row.name, row.image].some(v => v.toLowerCase().includes(query)))
     const events = tab === "recent" ? hosts.flatMap(host => (host.changes ?? []).map(event => ({ host, event })))
         .sort((a,b) => b.event.at - a.event.at) : []
@@ -190,6 +193,7 @@ export default function Containers() {
         : !reporting ? "noCurrent" : !entries.length ? "empty" : "noMatch"
     return <main className="mx-auto px-3 pt-6">
         <Visibility />
+        {notices}
         <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
                 <h1 className="text-3xl font-bold tracking-tight">{label("fleet")}</h1>
@@ -266,7 +270,7 @@ export default function Containers() {
                     <Button aria-label={label("next")} size="sm" variant="outline" disabled={index+1===pageCount} onClick={() => setPage(index+1)}><ChevronRight /></Button>
                 </div> : <span>{label("refreshNote")}</span>}
             </div>
-            {selectedRow && <Details entry={selectedRow} close={() => setSelected("")} />}
+            {selectedRow && <Details entry={selectedRow} register={register} close={() => setSelected("")} />}
         </>}
     </main>
 }

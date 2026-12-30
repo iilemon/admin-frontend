@@ -1,4 +1,4 @@
-import { attention, readFleet, type NodeView } from "@/hooks/useDockerFleet"
+import { attention, currentHealth, readFleet, type NodeView } from "@/hooks/useDockerFleet"
 import { afterEach, expect, test, vi } from "vitest"
 
 const signal = new AbortController().signal
@@ -7,6 +7,14 @@ const node = (id: number): NodeView => ({
     containers: [{ name: "web", id: "cid", image: "nginx", state: "running" }],
 })
 const batch = (nodes: unknown[], next?: number) => new Response(JSON.stringify({ success: true, data: { nodes, next } }))
+test.each([
+    ["running", true], ["exited", false], ["paused", false], ["created", false],
+    ["dead", true], ["restarting", true],
+] as const)("unhealthy evidence respects lifecycle %s", (state, expected) => {
+    const row = { ...node(1).containers![0], state, health: "unhealthy" }
+    expect(attention(row)).toBe(expected)
+    expect(currentHealth(row)).toBe(state === "running" ? "unhealthy" : undefined)
+})
 afterEach(() => vi.unstubAllGlobals())
 
 test("scopes identical IDs per host, revokes absent nodes and removes stale inventory", async () => {

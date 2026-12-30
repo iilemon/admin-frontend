@@ -1,9 +1,15 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest"
 import { Controls } from "@/components/docker-control"
+import Containers from "@/routes/containers"
 import type { NodeView } from "@/hooks/useDockerFleet"
 
 const fetcher = vi.hoisted(() => vi.fn())
+const fleet = vi.hoisted(() => ({ nodes: [] as NodeView[], refresh: vi.fn() }))
+vi.mock("@/hooks/useDockerFleet", async importOriginal => ({
+    ...await importOriginal<typeof import("@/hooks/useDockerFleet")>(),
+    useDockerFleet: () => fleet,
+}))
 vi.mock("@/api/api", () => ({ fetcher, FetcherMethod: { POST: "POST" } }))
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ profile: { id: 1, role: 0 } }) }))
 vi.mock("react-i18next", () => ({
@@ -28,7 +34,7 @@ test("deletion requires the stopped target name and the issued preview", async (
     fireEvent.change(screen.getByRole("textbox"), {target:{value:"web"}})
     await act(async () => { fireEvent.click(button("apply")) })
     expect(fetcher).toHaveBeenLastCalledWith("POST", "/api/v1/server/1/containers/control",
-        expect.objectContaining({id:"123", action:"delete", confirm:"web", token:preview.token}))
+        expect.objectContaining({id:"123", action:"delete", confirm:"web", token:preview.token}), expect.any(AbortSignal))
     expect(screen.getByRole("status").textContent).toContain("done")
 })
 test("previews expire and no delayed reply survives a hidden tab or lost permission", async () => {
@@ -48,4 +54,40 @@ test("previews expire and no delayed reply survives a hidden tab or lost permiss
     expect(screen.queryByText("Docker.op.apply")).toBeNull()
     view.rerender(<Controls host={{...host,manage:false}} row={row}>info</Controls>)
     expect(screen.queryByRole("button")).toBeNull()
+})
+
+test.each([
+    ["done", "version", "done"], ["reverted", "close", "reverted"],
+    ["uncertain", "removed", "uncertain"], ["future-code", "removed", "uncertain"],
+    ["done", "revoked", ""], ["done", "hidden", "done"],
+])("confirmed %s across %s", async (code, event, expected) => {
+    let deliver!: (value: unknown) => void
+    fetcher.mockResolvedValueOnce(preview).mockImplementationOnce(() => new Promise(resolve => { deliver = resolve }))
+    const current = { ...host, version: "v1", containers: [row] }
+    fleet.nodes = [current]
+    const view = render(<Containers />)
+    fireEvent.click(screen.getByText("web"))
+    await act(async () => { fireEvent.click(button("restart")) })
+    fireEvent.click(button("apply"))
+    if (event === "close") fireEvent.click(screen.getByText("Close"))
+    if (event === "hidden") fleet.nodes = []
+    else fleet.nodes = [{ ...current, version: "v2", manage: event !== "revoked", containers: event === "removed" ? [] : [row] }]
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(event === "hidden")
+    try {
+        if (event === "hidden") fireEvent(document, new Event("visibilitychange"))
+        view.rerender(<Containers />)
+        await act(async () => { deliver({ code }) })
+        if (event === "hidden" || event === "revoked") {
+            expect(screen.queryByText(/Docker\.op\.done/)).toBeNull()
+            hidden.mockReturnValue(false)
+            fleet.nodes = [current]
+            fireEvent(document, new Event("visibilitychange"))
+            view.rerender(<Containers />)
+        }
+        if (expected) expect(screen.getAllByText(new RegExp("Docker.op." + expected)).length).toBeGreaterThan(0)
+        else expect(screen.queryByText(/Docker\.op\.done/)).toBeNull()
+        expect(fetcher).toHaveBeenCalledTimes(2)
+    } finally {
+        hidden.mockRestore()
+    }
 })

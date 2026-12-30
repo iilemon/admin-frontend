@@ -1,4 +1,4 @@
-import {inventory,watchDockerViews} from "@/lib/docker-keys"
+import { observeInventory } from "@/lib/docker-inventory"
 import { updateContainerRule } from "@/lib/docker-rules"
 import { createAlertRule } from "@/api/alert-rule"
 import { Button } from "@/components/ui/button"
@@ -17,8 +17,6 @@ import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import { KeyedMutator } from "swr"
 
-import { useDockerEnabled } from "./docker-entry"
-
 const defaults = { stopped: 60, unhealthy: 180, restart: 300, missing: 120, engine: 120 }
 type Kind = keyof typeof defaults
 interface Props {
@@ -30,9 +28,8 @@ type Condition = { kind: Kind; name?: string; image?: string; count?: number }
 export function DockerAlert(props: Props) {
     const { t } = useTranslation()
     const { profile } = useAuth()
-    const enabled = useDockerEnabled()
     const [open, setOpen] = useState(false)
-    if (!enabled || profile?.role !== 0) return null
+    if (profile?.role !== 0) return null
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
@@ -139,18 +136,9 @@ function Target({ sid, name, pick }: { sid: string; name: string; pick: (v: stri
     const [rows, set] = useState<{ name: string; image: string }[]>([])
     useEffect(() => {
         if (!sid) return
-        const req = new AbortController()
-        const reset = () => { if (document.hidden) { req.abort(); set([]) } }
-        const unwatch=watchDockerViews(()=>{req.abort();set([])},()=>{})
-        document.addEventListener("visibilitychange", reset)
-        void fetch("/api/v1/server/" + sid + "/containers?keys=1", {
-            signal: req.signal, cache: "no-store", redirect: "error",
-        }).then(r => r.ok ? r.json() : null).then(r => {
-            if (!req.signal.aborted && r?.success && r.data?.status === "ready") {
-                set((inventory(r.data as {containers?: {name:string;image:string}[]}).containers ?? []).map(({ name, image }: { name: string; image: string }) => ({ name, image })))
-            }
-        }).catch(() => {})
-        return () => { unwatch(); req.abort(); document.removeEventListener("visibilitychange", reset) }
+        return observeInventory(Number(sid), page => {
+            set((page?.containers ?? []).map(({ name, image }) => ({ name, image })))
+        })
     }, [sid])
     return <div className="grid gap-2">
         <Label htmlFor="docker-target">{t("Docker.containerFilter")}</Label>

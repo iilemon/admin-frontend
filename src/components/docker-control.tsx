@@ -1,11 +1,11 @@
 import { ArrowRightLeft, ChevronRight, Cpu, MemoryStick, Play, Repeat2, RotateCcw, Square, Trash2 } from "lucide-react"
-import { invalidateDockerViews } from "@/lib/docker-keys"
+import { invalidateDockerViews, watchDockerViews } from "@/lib/docker-keys"
 import { FetcherMethod, fetcher } from "@/api/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import type { Container, NodeView } from "@/hooks/useDockerFleet"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 import useSWR from "swr"
@@ -39,12 +39,52 @@ const edits = [
 ]
 
 type Target = { host: NodeView; row: Container }
+type Receipt = { seq: number; node: number; target: string; action: string; code: string }
+export type RegisterConfirmation = (target: Target, action: string) => ((code: string) => void) | undefined
+
+// Confirmations outlive their dialogs. Never retain a token, form, or full row.
+// A missing node after an authorized refresh revokes its receipts permanently.
+export function useControlReceipts(nodes: NodeView[] | null | undefined) {
+    const { profile } = useAuth()
+    const { t } = useTranslation()
+    const seq = useRef(0)
+    const [items, setItems] = useState<Receipt[]>([])
+    useEffect(() => watchDockerViews(() => setItems([]), () => {}), [])
+    const allowed = useCallback((node: number) =>
+        profile?.role === 0 && nodes?.some(n => n.id === node && n.manage && n.status === "ready"),
+        [nodes, profile?.role])
+    useEffect(() => {
+        if (document.hidden) return
+        setItems(old => {
+            const next = old.filter(r => allowed(r.node))
+            return next.length === old.length ? old : next
+        })
+    }, [allowed])
+    const register: RegisterConfirmation = ({ host, row }, action) => {
+        if (!allowed(host.id) || document.hidden || items.some(r => !r.code && r.node === host.id) ||
+            items.filter(r => !r.code).length >= 8) return
+        const receipt = { seq: ++seq.current, node: host.id, target: row.id.slice(0, 12), action, code: "" }
+        // Keep every pending operation and evict the oldest settled result first.
+        setItems(old => [receipt, ...old.filter(r => !r.code), ...old.filter(r => r.code)].slice(0, 8))
+        return code => setItems(old => old.map(r => r === receipt ? { ...r, code } : r))
+    }
+    const notices = !document.hidden && items.filter(r => allowed(r.node)).map(r =>
+        <div key={r.seq} role="status" className="flex items-center gap-2 rounded-md border p-2 text-sm">
+            <span className="grow break-all">#{r.node} · {r.target} · {t("Docker.op." + r.action)} · {r.code ? t("Docker.op." + r.code) : t("Loading")}</span>
+            {r.code && <Button size="sm" variant="ghost" onClick={() => setItems(old => old.filter(x => x.seq !== r.seq))}>{t("Close")}</Button>}
+        </div>)
+    return { register, notices }
+}
+
+function outcome(code: string) {
+    return ["done", "reverted", "refused", "conflict", "uncertain"].includes(code) ? code : "uncertain"
+}
 
 export function canManage({ host, row }: Target, role?: number) {
     return role === 0 && host.manage && host.status === "ready" && ["running", "exited"].includes(row.state)
 }
 
-export function Controls({ host, row, children }: Target & { children: ReactNode }) {
+export function Controls({ host, row, children, register }: Target & { children: ReactNode; register?: RegisterConfirmation }) {
     const { t } = useTranslation()
     const { profile } = useAuth()
     const label = (k: string) => t("Docker.op." + k)
@@ -103,25 +143,37 @@ export function Controls({ host, row, children }: Target & { children: ReactNode
             show({ code: "expired" })
             return
         }
+        const report = preview ? register?.({ host, row }, next) : undefined
+        if (preview && register && !report) return show({ code: "unavailable" })
         choose(next)
         setBusy(true)
         const seq = ++request.current
         const deadline = Date.now() + 25000
+        const task = new AbortController()
+        const timeout = setTimeout(() => task.abort(), preview ? 50000 : 25000)
         try {
             const result = await fetcher<Reply>(FetcherMethod.POST, "/api/v1/server/" + host.id + "/containers/control", {
                 action: next, id: row.id, name: row.name, old: next === "port" ? binding?.PublicPort : 0,
                 value, token: reply?.token, confirm,
-            })
+            }, task.signal)
+            if (preview) {
+                const code = outcome(result.code)
+                report?.(code)
+                if (seq === request.current && !document.hidden) show({ code })
+                return
+            }
             if (seq !== request.current || document.hidden) return
             if (result.code === "preview") {
                 until.current = deadline
                 tick(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
-                if (preview || !result.token || deadline <= Date.now()) return show({ code: "expired" })
+                if (!result.token || deadline <= Date.now()) return show({ code: "expired" })
             }
-            show(result)
+            show(result.code === "preview" ? result : { code: outcome(result.code) })
         } catch {
-            if (seq === request.current) show({ code: "unavailable" })
+            report?.("uncertain")
+            if (seq === request.current) show({ code: preview ? "uncertain" : "unavailable" })
         } finally {
+            clearTimeout(timeout)
             if (seq === request.current) { setBusy(false); type("") }
         }
     }

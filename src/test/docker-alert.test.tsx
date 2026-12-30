@@ -1,5 +1,5 @@
 import { DockerAlert } from "@/components/docker-alert"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { afterEach, expect, test, vi } from "vitest"
 
@@ -8,7 +8,6 @@ vi.mock("@/api/alert-rule", () => ({ createAlertRule: create }))
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ profile: { role: 0 } }) }))
 vi.mock("@/hooks/useServer", () => ({ useServer: () => ({ servers: [{ id: 7, name: "north" }, { id: 8, name: "south" }] }) }))
 vi.mock("@/hooks/useNotfication", () => ({ useNotification: () => ({ notifierGroup: [{ group: { id: 1, name: "group" } }] }) }))
-vi.mock("@/components/docker-entry", () => ({ useDockerEnabled: () => true }))
 vi.mock("react-i18next", () => ({ initReactI18next: { type: "3rdParty", init: () => undefined }, useTranslation: () => ({ t: (k: string) => k }) }))
 vi.mock("@/components/ui/select", () => ({
     Select: ({ value, onValueChange, children }: { value: string; onValueChange: (v: string) => void; children: ReactNode }) =>
@@ -18,10 +17,36 @@ vi.mock("@/components/ui/select", () => ({
 }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); create.mockReset() })
 
-test.each([false, true])("server-wide or exact name selection (%s)", async specific => {
-    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ success: true, data: {
+test("switching hosts cancels a pending picker and denial discards options", async () => {
+    let release!: (v: Response) => void
+    const page = (name: string) => new Response(JSON.stringify({success: true, data: {
+        q: "ready", c: [{ i: "same", n: name, g: "repo" }],
+    }}))
+    const fetch = vi.fn().mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+        .mockResolvedValueOnce(page("new-target")).mockResolvedValueOnce(new Response("", {status: 403}))
+    vi.stubGlobal("fetch", fetch)
+    render(<DockerAlert mutate={vi.fn()} />)
+    fireEvent.click(screen.getByText("Docker.alert"))
+    const select = (i: number, value: string) => fireEvent.change(screen.getAllByRole("combobox")[i], {target: {value}})
+    select(0, "7")
+    select(3, "one")
+    select(0, "8")
+    expect(fetch.mock.calls[0][1].signal.aborted).toBe(true)
+    await screen.findByText("new-target · repo")
+    await act(async () => { release(page("late-target")) })
+    expect(screen.queryByText("late-target · repo")).toBeNull()
+    await act(async () => { select(0, "7") })
+    expect(screen.queryByText("new-target · repo")).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+test.each(["all", "long", "short"])("server-wide or exact name selection (%s)", async mode => {
+    const specific = mode !== "all"
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ success: true, data: mode === "short" ? {
+        q: "ready", c: [{ n: "api", g: "api:1", i: "temporary" }, { n: "db", g: "db:2" }],
+    } : {
         status: "ready", containers: [{ name: "api", image: "api:1", id: "temporary" }, { name: "db", image: "db:2" }],
-    } }) }))
+    } })))
     vi.stubGlobal("fetch", fetch)
     render(<DockerAlert mutate={vi.fn()} />)
     fireEvent.click(screen.getByText("Docker.alert"))
@@ -33,6 +58,18 @@ test.each([false, true])("server-wide or exact name selection (%s)", async speci
     if (specific) {
         select(3, "one")
         await screen.findByText("api · api:1")
+        const hidden = vi.spyOn(document, "hidden", "get")
+        try {
+            hidden.mockReturnValue(true)
+            fireEvent(document, new Event("visibilitychange"))
+            expect(screen.queryByText("api · api:1")).toBeNull()
+            hidden.mockReturnValue(false)
+            fireEvent(document, new Event("visibilitychange"))
+            await screen.findByText("api · api:1")
+            expect(fetch).toHaveBeenCalledTimes(2)
+        } finally {
+            hidden.mockRestore()
+        }
         expect(fetch.mock.calls[0]).toContain("/api/v1/server/7/containers?keys=1")
         fireEvent.change(screen.getByLabelText("Docker.containerFilter"), { target: { value: "AP" } })
         expect(screen.queryByText("db · db:2")).toBeNull()

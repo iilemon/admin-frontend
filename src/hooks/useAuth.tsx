@@ -1,4 +1,5 @@
-import {invalidateDockerViews} from "@/lib/docker-keys"
+import { invalidateDockerViews } from "@/lib/docker-keys"
+import { useSWRConfig } from "swr"
 import { revokeServerSession } from "@/api/api"
 import { getProfile, login as loginRequest } from "@/api/user"
 import { clearMCPOAuthReturn, consumeMCPOAuthReturn } from "@/lib/mcp-oauth-navigation"
@@ -55,13 +56,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }, [setProfile])
 
     const navigate = useNavigate()
+    const { mutate } = useSWRConfig()
+    const sessionChanged = useCallback(() => {
+        invalidateDockerViews()
+        // Root remains mounted during SPA login. Revalidate with the new cookie.
+        void mutate("/api/v1/setting", undefined, { revalidate: true })
+    }, [mutate])
 
     const login = useCallback(
         async (username: string, password: string) => {
             try {
                 await loginRequest(username, password)
                 const user = await getProfile()
-                invalidateDockerViews()
+                sessionChanged()
                 authEpoch.current++
                 user.role = normalizeRole(user.role)
                 setProfile(user)
@@ -79,13 +86,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
                 setLoading(false)
             }
         },
-        [navigate, setProfile, t],
+        [navigate, setProfile, t, sessionChanged],
     )
 
     const loginOauth2 = useCallback(async () => {
         try {
             const user = await getProfile()
-            invalidateDockerViews()
+            sessionChanged()
             authEpoch.current++
             user.role = normalizeRole(user.role)
             setProfile(user)
@@ -98,7 +105,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         } finally {
             setLoading(false)
         }
-    }, [navigate, setProfile])
+    }, [navigate, setProfile, sessionChanged])
 
     // 吊销请求在后端慢的时候要等几秒，用户可能会再点一次登出。
     // 进行中的登出只做一遍：重复点击拿到的是同一个 promise，不会重复发请求；
@@ -116,7 +123,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             return
         }
         clearMCPOAuthReturn()
-        invalidateDockerViews()
         authEpoch.current++
         // Non-HttpOnly cookies of older dashboards are still cleared here.
         document.cookie.split(";").forEach(function (c) {
@@ -125,9 +131,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
                 .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/")
         })
         setProfile(undefined)
+        sessionChanged()
         setLoading(false)
         navigate("/dashboard/login", { replace: true })
-    }, [navigate, setProfile, t])
+    }, [navigate, setProfile, t, sessionChanged])
 
     const logout = useCallback(() => {
         if (!logoutInProgress.current) {

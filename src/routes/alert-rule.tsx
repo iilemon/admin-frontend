@@ -1,4 +1,7 @@
 import { alertList, deleteSelection } from "@/lib/docker-rules"
+import { watchDockerViews } from "@/lib/docker-keys"
+import { useAuth } from "@/hooks/useAuth"
+import { useDockerEnabled } from "@/components/docker-entry"
 import { swrFetcher } from "@/api/api"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { AlertRuleCard } from "@/components/alert-rule"
@@ -18,16 +21,32 @@ import {
 import { selectableTableFeatures } from "@/lib/table"
 import { ModelAlertRule, triggerModes } from "@/types"
 import { ColumnDef, flexRender, useTable } from "@tanstack/react-table"
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
-import useSWR from "swr"
+import useSWR, { SWRConfig } from "swr"
+
+// Never share a rule list, selections or an editor across authentication epochs.
+// A detached provider also isolates responses that finish after logout.
+const privateCache = { provider: () => new Map() }
 
 export default function AlertRulePage() {
+    const { profile } = useAuth()
+    const enabled = useDockerEnabled()
+    const [epoch, reset] = useState(0)
+    useEffect(() => watchDockerViews(() => reset(n => n + 1), () => {}), [])
+    if (!profile) return null
+    const docker = enabled && profile.role === 0
+    return <SWRConfig key={[profile.id, profile.role, epoch].join("/")} value={privateCache}>
+        <RuleList docker={docker} />
+    </SWRConfig>
+}
+
+function RuleList({ docker }: { docker: boolean }) {
     const { t } = useTranslation()
 
     const { data, mutate, error, isLoading } = useSWR<ModelAlertRule[]>(
-        alertList,
+        docker ? alertList : "/api/v1/alert-rule",
         swrFetcher,
     )
 
@@ -39,6 +58,7 @@ export default function AlertRulePage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [error])
 
+    const authorized = docker && !!data && !error
     // 列定义必须保持引用稳定：每次渲染都新建的话，单元格渲染函数在 React 眼里是
     // 新组件，整行会被卸载重挂，列表一刷新就把正在填写的编辑弹窗关掉、输入清空。
     const columns: ColumnDef<typeof selectableTableFeatures, ModelAlertRule>[] = useMemo(
@@ -136,8 +156,8 @@ export default function AlertRulePage() {
 
     const dataCache = useMemo(() => {
         // A downgraded backend may emit a rule type without its condition.
-        return (data ?? []).filter(row => !row.rules?.some(r => r.type === "docker" && !("docker" in r && r.docker)))
-    }, [data])
+        return (data ?? []).filter(row => !row.rules?.some(r => r.type === "docker" && (!authorized || !("docker" in r && r.docker))))
+    }, [data, authorized])
 
     const table = useTable({
         features: selectableTableFeatures,
@@ -148,6 +168,9 @@ export default function AlertRulePage() {
         getRowId: (row) => String(row.id),
     })
 
+    useEffect(() => {
+        if (error) table.resetRowSelection()
+    }, [error, table])
     const selection = table.getSelectedRowModel().rows.map(r => r.original)
 
     return (
@@ -164,7 +187,7 @@ export default function AlertRulePage() {
                         clearSelection: () => table.resetRowSelection(),
                     }}
                 >
-                    <DockerAlert mutate={mutate} />
+                    {authorized && <DockerAlert mutate={mutate} />}
                     <AlertRuleCard mutate={mutate} />
                 </HeaderButtonGroup>
             </div>
