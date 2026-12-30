@@ -1,3 +1,4 @@
+import { DockerNetwork } from "@/components/docker-network"
 import { DockerDialog, mergePage } from "@/components/docker-dialog"
 import { act, cleanup, render, screen } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest"
@@ -131,4 +132,32 @@ test("hidden dialogs discard rows and ignore late responses", async () => {
     } finally {
         hidden.mockRestore()
     }
+})
+
+test("distinguishes shared networks, dual-stack publishing, expose and missing data", () => {
+    const row = { name: "web", state: "running", id: "id", image: "app" }
+    const view = render(<DockerNetwork row={{ ...row, network_mode: "container:worker", ports: [
+        { IP: "192.0.2.1", PrivatePort: 80, PublicPort: 8080, Type: "tcp" },
+        { IP: "2001:db8::1", PrivatePort: 80, PublicPort: 8080, Type: "tcp" },
+        { PrivatePort: 53, Type: "udp" },
+    ] }} />)
+    expect(screen.getByText("container:worker")).toBeTruthy()
+    expect(screen.getByText(/192\.0\.2\.1:8080/)).toBeTruthy()
+    expect(screen.getByText(/\[2001:db8::1\]:8080/)).toBeTruthy()
+    expect(screen.getByText("Docker.exposed")).toBeTruthy()
+    expect(screen.getByText("53/udp")).toBeTruthy()
+    view.rerender(<DockerNetwork row={{ ...row, ports: "limit" }} />)
+    expect(screen.getByText("Docker.limit")).toBeTruthy()
+    view.rerender(<DockerNetwork row={{ ...row, ports: [] }} />)
+    expect(screen.getByText("Docker.noBindings")).toBeTruthy()
+    view.rerender(<DockerNetwork row={row} />)
+    expect(screen.getAllByText("Docker.unreported")).toHaveLength(2)
+})
+
+test("replaces admin details on a viewer role change", () => {
+    const row = { name: "web", state: "running", id: "id", image: "app" }
+    const prior = { status: "ready" as const, version: "v", updated_at: 1, containers: [{ ...row, network_mode: "private" }], changes: null }
+    const next = mergePage(prior, { ...prior, version: "m-v", containers: [{ ...row, network: "custom", published: "2" }] })
+    expect(JSON.stringify(next)).not.toContain("private")
+    expect(() => mergePage(prior, { ...next, unchanged: true })).toThrow()
 })

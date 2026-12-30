@@ -14,6 +14,10 @@ export interface Inventory {
         image: string
         state: string
         health?: string
+        network_mode?: string
+        ports?: "limit" | { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[]
+        network?: string
+        published?: string
     }> | null
     changes: Array<{
         id: string

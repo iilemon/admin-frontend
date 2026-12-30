@@ -45,7 +45,7 @@
         "open": "查看详情",
         "refreshNote": "可见时每 30 秒刷新",
         "noCurrent": "当前没有可用的清单，请查看服务器状态。",
-        "unreported": "无最新数据",
+        "unreported": "未上报",
         "noHistory": "最近记录中没有此容器的变更",
         "seen": "采集状态",
         "readonlyNote": "仅展示已授权服务器的最新清单。",
@@ -73,6 +73,13 @@
         "rebuilt": "重建",
         "name": "容器",
         "state": "状态 / 健康",
-        "image": "镜像"
+        "image": "镜像",
+        "network": "网络模式",
+        "bindings": "端口映射",
+        "limit": "超出上报上限",
+        "noBindings": "无端口记录",
+        "exposed": "仅声明",
+        "networkDetails": "网络与端口",
+        "count": "已发布 {{count}} 条"
     }
 }

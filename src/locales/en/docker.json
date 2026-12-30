@@ -45,7 +45,7 @@
         "open": "View details",
         "refreshNote": "Refreshes every 30 seconds while visible",
         "noCurrent": "No live inventory. Check server status.",
-        "unreported": "No current data",
+        "unreported": "Not reported",
         "noHistory": "No changes for this container",
         "seen": "Collection",
         "readonlyNote": "Live inventory from authorized servers.",
@@ -73,6 +73,13 @@
         "rebuilt": "Rebuilt",
         "name": "Container",
         "state": "State / health",
-        "image": "Image"
+        "image": "Image",
+        "network": "Network mode",
+        "bindings": "Port bindings",
+        "limit": "Limit exceeded",
+        "noBindings": "No ports reported in the list",
+        "exposed": "Exposed only",
+        "networkDetails": "Network and ports",
+        "count": "Published bindings · {{count}}"
     }
 }

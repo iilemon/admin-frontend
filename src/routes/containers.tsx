@@ -1,3 +1,4 @@
+import { DockerNetwork } from "@/components/docker-network"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -65,6 +66,7 @@ function Details({ entry, close }: { entry: Entry; close: () => void }) {
                     <dd className={cn("break-all", key === "cid" && "font-mono text-xs leading-5")}>{value}</dd>
                 </div>)}
             </dl>
+            <DockerNetwork row={row} />
             <h3 className="font-semibold">{t("Docker.recent")}</h3>
             {!changes.length && <p className="text-sm text-muted-foreground">{t("Docker.noHistory")}</p>}
             {changes.map((event, i) => <div key={i} className="flex justify-between gap-2 text-sm">

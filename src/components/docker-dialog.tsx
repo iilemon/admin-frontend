@@ -1,3 +1,4 @@
+import { DockerNetwork } from "@/components/docker-network"
 import { fetcher, FetcherMethod } from "@/api/api"
 import {
     Dialog,
@@ -120,6 +121,10 @@ export function DockerDialog({ id, onClose }: { id: number; onClose: () => void 
                                     </td>
                                     <td className="py-2 pr-2">
                                         {row.image}
+                                        <details className="mt-1 text-xs">
+                                            <summary className="cursor-pointer text-muted-foreground">{t("Docker.networkDetails")}</summary>
+                                            <DockerNetwork row={row} />
+                                        </details>
                                     </td>
                                     <td>{[row.state, row.health].filter(Boolean).join(" · ")}</td>
                                 </tr>
