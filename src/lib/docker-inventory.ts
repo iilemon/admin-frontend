@@ -4,24 +4,16 @@ export interface Inventory {
     edits?: Record<string, [string, string, string]>
     keep?: number
     status: "ready" | "pending" | "error" | "stale" | "disabled" | "unavailable" | "offline"
-
     updated_at: number
     version?: string
     unchanged?: boolean
     polling?: boolean
     containers: Array<{
-
-
         id: string
         name: string
         image: string
         state: string
         health?: string
-
-
-
-
-
     }> | null
     changes: Array<{
         id: string
@@ -30,10 +22,13 @@ export interface Inventory {
         at: number
     }> | null
 }
-
 type Row = NonNullable<Inventory["containers"]>[number]
-
 export function mergePage(prior: Inventory | undefined, next: Inventory): Inventory {
+    if (next.status !== "ready") {
+        return { status: next.status, polling: next.polling, updated_at: next.updated_at, containers: null, changes: null }
+    }
+    if ((next.containers?.length ?? 0) > 512 || (next.changes?.length ?? 0) > 20 ||
+        (next.removed?.length ?? 0) > 512 || Object.keys(next.edits ?? {}).length > 512) throw new Error("Oversized inventory")
     if (next.unchanged) {
         if (!prior?.version || prior.version !== next.version || next.base) throw new Error("Invalid version")
         return { ...next, containers: prior.containers, changes: prior.changes }
@@ -47,7 +42,8 @@ export function mergePage(prior: Inventory | undefined, next: Inventory): Invent
         row.image = source.image
     }
     if (!next.base) {
-        if (next.removed || next.edits || next.keep) throw new Error("Missing base")
+        if (!Array.isArray(next.containers) || new Set(incoming.map(r => r.id)).size !== incoming.length ||
+            new Set(incoming.map(r => r.name)).size !== incoming.length || next.removed || next.edits || next.keep) throw new Error("Missing base")
         return { ...next, containers: next.containers ? incoming : null }
     }
     if (!prior?.containers || prior.version !== next.base || !next.version || next.base === next.version) {

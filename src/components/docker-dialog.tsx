@@ -20,18 +20,25 @@ export function DockerDialog({ id, onClose }: { id: number; onClose: () => void 
     // losing access discards them, even if a request is still in flight.
     const [data, setData] = useState<Inventory | null>()
     useEffect(() => {
-        let closed = false
+        let generation = 0
         let cached: Inventory | undefined
         setData(undefined)
         let timer: ReturnType<typeof setTimeout>
         async function refresh() {
+            const active = ++generation
+            clearTimeout(timer)
+            if (document.hidden) {
+                cached = undefined
+                setData(undefined)
+                return
+            }
             try {
                 const suffix = cached?.version ? `&version=${encodeURIComponent(cached.version)}` : ""
                 const next = await fetcher<Inventory>(
                     FetcherMethod.GET,
                     `/api/v1/server/${id}/containers?patch=1${suffix}`,
                 )
-                if (closed) return
+                if (active !== generation) return
                 try {
                     cached = mergePage(cached, next)
                 } catch {
@@ -39,19 +46,22 @@ export function DockerDialog({ id, onClose }: { id: number; onClose: () => void 
                     cached = undefined
                     setData(undefined)
                     const full = await fetcher<Inventory>(FetcherMethod.GET, `/api/v1/server/${id}/containers`)
-                    if (closed) return
+                    if (active !== generation) return
                     cached = mergePage(undefined, full)
                 }
                 setData(cached)
             } catch {
+                if (active !== generation) return
                 cached = undefined
-                if (!closed) setData(null)
+                if (active === generation) setData(null)
             }
-            if (!closed) timer = setTimeout(refresh, 10000)
+            if (active === generation) timer = setTimeout(refresh, 10000)
         }
         void refresh()
+        document.addEventListener("visibilitychange", refresh)
         return () => {
-            closed = true
+            generation++
+            document.removeEventListener("visibilitychange", refresh)
             clearTimeout(timer)
         }
     }, [id])

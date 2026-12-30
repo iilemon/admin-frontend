@@ -27,8 +27,8 @@ test("refreshes the selected server, drops private rows on denial and stops on c
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(fetcher).toHaveBeenCalledWith("GET", "/api/v1/server/7/containers?patch=1")
     expect(screen.getByText("Docker.error")).toBeTruthy()
-    expect(screen.getByText("running · healthy")).toBeTruthy()
-    expect(screen.getByText(/Docker.rebuilt/)).toBeTruthy()
+    expect(screen.queryByText("running · healthy")).toBeNull()
+    expect(screen.queryByText(/Docker.rebuilt/)).toBeNull()
     await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
     expect(screen.getByText("Docker.failed")).toBeTruthy()
     expect(screen.queryByText("app:v1")).toBeNull()
@@ -58,7 +58,7 @@ test("uses versions only while the same authorized snapshot is available", async
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     await tick()
     expect(fetcher).toHaveBeenLastCalledWith("GET", path + "&version=v1")
-    expect(screen.getByText("app:v2")).toBeTruthy()
+    expect(screen.queryByText("app:v2")).toBeNull()
     expect(screen.getByText("Docker.stale")).toBeTruthy()
     expect(screen.getByText("Docker.polling")).toBeTruthy()
     await tick()
@@ -104,4 +104,31 @@ test("distinguishes a successful empty inventory", async () => {
     fetcher.mockResolvedValue({ status: "ready", containers: [] })
     render(<DockerDialog id={42} onClose={vi.fn()} />)
     expect(await screen.findByText("Docker.empty")).toBeTruthy()
+})
+
+test("hidden dialogs discard rows and ignore late responses", async () => {
+    vi.useFakeTimers()
+    const hidden = vi.spyOn(document, "hidden", "get")
+    try {
+        let resolve!: (reply: unknown) => void
+        fetcher.mockReturnValueOnce(new Promise(done => { resolve = done }))
+            .mockResolvedValueOnce({ status: "ready", containers: [] })
+        render(<DockerDialog id={7} onClose={vi.fn()} />)
+        const toggle = (value: boolean) => act(async () => {
+            hidden.mockReturnValue(value)
+            document.dispatchEvent(new Event("visibilitychange"))
+            await vi.advanceTimersByTimeAsync(0)
+        })
+        await toggle(true)
+        await act(async () => {
+            resolve({ status: "ready", containers: [{ name: "private", id: "a", image: "repo", state: "running" }] })
+            await vi.advanceTimersByTimeAsync(30000)
+        })
+        expect(screen.queryByText("private")).toBeNull()
+        expect(fetcher).toHaveBeenCalledTimes(1)
+        await toggle(false)
+        expect(screen.getByText("Docker.empty")).toBeTruthy()
+    } finally {
+        hidden.mockRestore()
+    }
 })
