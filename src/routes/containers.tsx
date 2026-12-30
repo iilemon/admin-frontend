@@ -1,4 +1,5 @@
 import { Controls, Visibility } from "@/components/docker-control"
+import { DockerUptime } from "@/components/docker-uptime"
 import { DockerNetwork } from "@/components/docker-network"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -61,6 +62,7 @@ function Details({ entry, close }: { entry: Entry; close: () => void }) {
                 <Status value={row.state} />
                 {row.health && <Status value={row.health} />}
             </div>
+            <DockerUptime row={row} now={host.server_time} />
             <dl className="min-w-0 space-y-3 border-y py-4 text-sm">
                 {fields.map(([key, value]) => <div key={key} className="grid grid-cols-[30%_1fr] gap-2">
                     <dt className="text-muted-foreground">{t("Docker." + key)}</dt>
@@ -97,6 +99,7 @@ function InventoryRow({ entry, open }: { entry: Entry; open: () => void }) {
         <TableCell className="px-2 py-3">
             <div className="flex flex-col items-start gap-1">
                 <Status value={row.state} />
+                <DockerUptime row={row} now={host.server_time} compact />
                 {row.health && <span className="md:hidden"><Status value={row.health} /></span>}
             </div>
         </TableCell>

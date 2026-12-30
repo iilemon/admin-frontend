@@ -1,6 +1,9 @@
 {
     "Docker": {
         "conflict": "Could not save the container rule. Reload and check for changes or an incompatible dashboard.",
+        "startedAt": "Started at",
+        "uptime": "Uptime",
+        "dayUnit": "d",
         "visibility": "User dashboard containers",
         "hidden": "Hidden",
         "authorized": "Authorized only",

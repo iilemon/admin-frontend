@@ -69,6 +69,22 @@ test("uses versions only while the same authorized snapshot is available", async
     expect(screen.getByText("Docker.empty")).toBeTruthy()
 })
 
+test("uses fresh server time with unchanged rows and hides unavailable times", async () => {
+    vi.useFakeTimers()
+    const row = { name: "web", id: "abc", image: "app", state: "running", created: 100, started: 110 }
+    fetcher.mockResolvedValueOnce({
+        status: "ready", version: "1", server_time: 300,
+        containers: [row, { ...row, name: "future", id: "b", started: 999 }, { ...row, id: "c", name: "stop", state: "exited" }],
+    }).mockResolvedValueOnce({ status: "ready", version: "1", server_time: 310, unchanged: true })
+    render(<DockerDialog id={7} onClose={vi.fn()} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(screen.getByText(/00:03:10/)).toBeTruthy()
+    expect(document.querySelectorAll("time")).toHaveLength(1)
+    expect(document.querySelector("time")?.dateTime).toBe(new Date(110000).toISOString())
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
+    expect(screen.getByText(/00:03:20/)).toBeTruthy()
+})
+
 test("restores identities and applies changes without mutating the base", () => {
     const row = { id: "a", name: "app", state: "running", image: "repo" }
     const full = mergePage(undefined, { version: "1", status: "ready", updated_at: 1, changes: null,

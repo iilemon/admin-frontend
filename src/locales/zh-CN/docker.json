@@ -1,6 +1,9 @@
 {
     "Docker": {
         "conflict": "容器规则未保存。请刷新后检查规则是否已变更，或面板是否兼容。",
+        "startedAt": "最近启动",
+        "uptime": "运行时长",
+        "dayUnit": " 天",
         "visibility": "用户前台容器展示",
         "hidden": "隐藏",
         "authorized": "仅授权用户",

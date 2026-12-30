@@ -1,4 +1,5 @@
 import {inventory,watchDockerViews} from "@/lib/docker-keys"
+import { DockerUptime } from "@/components/docker-uptime"
 import { DockerNetwork } from "@/components/docker-network"
 import { fetcher, FetcherMethod } from "@/api/api"
 import {
@@ -129,7 +130,7 @@ export function DockerDialog({ id, onClose }: { id: number; onClose: () => void 
                                             <DockerNetwork row={row} />
                                         </details>
                                     </td>
-                                    <td>{[row.state, row.health].filter(Boolean).join(" · ")}</td>
+                                    <td>{[row.state, row.health].filter(Boolean).join(" · ")}<DockerUptime row={row} now={data.server_time} /></td>
                                 </tr>
                             ))}
                         </tbody>

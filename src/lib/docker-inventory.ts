@@ -1,4 +1,5 @@
 export interface Inventory {
+    server_time?: number
     manage?: boolean
     base?: string
     removed?: string[]
@@ -13,6 +14,8 @@ export interface Inventory {
         id: string
         name: string
         image: string
+        created?: number
+        started?: number
         state: string
         compose?: boolean
         health?: string
