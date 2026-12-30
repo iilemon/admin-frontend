@@ -80,6 +80,31 @@
         "noBindings": "无端口记录",
         "exposed": "仅声明",
         "networkDetails": "网络与端口",
-        "count": "已发布 {{count}} 条"
+        "count": "已发布 {{count}} 条",
+        "alert": "容器告警",
+        "notice": "通过所选通知组发送故障和恢复通知。不会触发任务或操作容器。",
+        "node": "服务器",
+        "condition": "告警条件",
+        "window": "统计窗口（秒）",
+        "seconds": "持续时间（秒）",
+        "times": "至少重启次数",
+        "containerFilter": "容器名称",
+        "imageFilter": "镜像",
+        "exact": "精确匹配，留空不限",
+        "save": "保存规则",
+        "event": {
+            "stopped": "意外停止",
+            "unhealthy": "健康检查失败",
+            "restart": "频繁重启",
+            "missing": "容器消失",
+            "engine": "引擎不可用"
+        },
+        "help": {
+            "stopped": "需观察到异常退出或 OOM 证据。仅有停止状态不会告警。",
+            "unhealthy": "仅统计明确的健康检查失败。没有健康检查时不判断。",
+            "restart": "统计事件流中退出后再次启动的次数，排除已识别的手动停止。",
+            "missing": "仅监测曾匹配的容器。同名重建在宽限期内完成不会告警。",
+            "engine": "仅在节点在线且引擎套接字不可用时判断。代理中断和无权限不计入。"
+        }
     }
 }

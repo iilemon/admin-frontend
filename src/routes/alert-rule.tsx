@@ -2,6 +2,7 @@ import { deleteAlertRules } from "@/api/alert-rule"
 import { swrFetcher } from "@/api/api"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { AlertRuleCard } from "@/components/alert-rule"
+import { DockerAlert } from "@/components/docker-alert"
 import { CopyButton } from "@/components/copy-button"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { NotificationTab } from "@/components/notification-tab"
@@ -123,7 +124,7 @@ export default function AlertRulePage() {
                                 mutate: mutate,
                             }}
                         >
-                            <AlertRuleCard mutate={mutate} data={s} />
+                            {s.rules?.[0]?.type === "docker" ? <DockerAlert mutate={mutate} data={s} /> : <AlertRuleCard mutate={mutate} data={s} />}
                         </ActionButtonGroup>
                     )
                 },
@@ -160,6 +161,7 @@ export default function AlertRulePage() {
                         clearSelection: () => table.resetRowSelection(),
                     }}
                 >
+                    <DockerAlert mutate={mutate} />
                     <AlertRuleCard mutate={mutate} />
                 </HeaderButtonGroup>
             </div>

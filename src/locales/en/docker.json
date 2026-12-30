@@ -80,6 +80,31 @@
         "noBindings": "No ports reported in the list",
         "exposed": "Exposed only",
         "networkDetails": "Network and ports",
-        "count": "Published bindings · {{count}}"
+        "count": "Published bindings · {{count}}",
+        "alert": "Container alert",
+        "notice": "Send incident and recovery messages through the selected group. No tasks or container actions.",
+        "node": "Server",
+        "condition": "Condition",
+        "window": "Window (seconds)",
+        "seconds": "Duration (seconds)",
+        "times": "Minimum restarts",
+        "containerFilter": "Container name",
+        "imageFilter": "Image",
+        "exact": "Exact match or leave blank",
+        "save": "Save rule",
+        "event": {
+            "stopped": "Unexpected stop",
+            "unhealthy": "Health check failed",
+            "restart": "Frequent restarts",
+            "missing": "Container missing",
+            "engine": "Engine unavailable"
+        },
+        "help": {
+            "stopped": "Requires evidence of abnormal exit or an out-of-memory event. A stopped state alone is insufficient.",
+            "unhealthy": "Only explicit unhealthy results count. No check means unknown.",
+            "restart": "Count observed exits followed by starts, excluding identified manual stops.",
+            "missing": "Only previously observed matches count. Same-name replacements have a grace period.",
+            "engine": "Requires a live agent and an unavailable engine socket. Permission and proxy errors do not count."
+        }
     }
 }
