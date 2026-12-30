@@ -17,6 +17,7 @@ vi.mock("@/components/docker-alert", () => ({
     DockerAlert: ({data, mutate}: {data?: {name: string}; mutate: () => Promise<unknown>}) =>
         data ? <input aria-label="editor" defaultValue={data.name} onChange={() => { void mutate().catch(() => {}) }} /> : null,
 }))
+vi.mock("@/lib/i18n", () => ({ default: { t: (key: string) => key } }))
 vi.mock("react-i18next", () => {
     const t = (key: string) => key
     return { useTranslation: () => ({ t }) }

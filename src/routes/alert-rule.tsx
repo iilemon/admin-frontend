@@ -51,10 +51,12 @@ function RuleList({ docker }: { docker: boolean }) {
     )
 
     useEffect(() => {
-        if (error)
+        if (error) {
+            table.resetRowSelection()
             toast(t("Error"), {
                 description: t("Results.ErrorFetchingResource", { error: error.message }),
             })
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [error])
 
@@ -168,9 +170,6 @@ function RuleList({ docker }: { docker: boolean }) {
         getRowId: (row) => String(row.id),
     })
 
-    useEffect(() => {
-        if (error) table.resetRowSelection()
-    }, [error, table])
     const selection = table.getSelectedRowModel().rows.map(r => r.original)
 
     return (
