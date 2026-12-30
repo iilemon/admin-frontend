@@ -1,3 +1,4 @@
+import {invalidateDockerViews} from "@/lib/docker-keys"
 import { FetcherMethod, fetcher } from "@/api/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -21,6 +22,7 @@ export function Visibility() {
             set(true)
             try {
                 await fetcher(FetcherMethod.PATCH, "/api/v1/docker/visibility", { mode })
+                invalidateDockerViews()
                 await mutate()
             } catch { toast.error(t("Error")) } finally { set(false) }
         }}>{["hidden","authorized","public"].map(k => <option key={k} value={k}>{t("Docker." + k)}</option>)}</select>

@@ -33,7 +33,7 @@ test.each([false, true])("server-wide or exact name selection (%s)", async speci
     if (specific) {
         select(3, "one")
         await screen.findByText("api · api:1")
-        expect(fetch.mock.calls[0]).toContain("/api/v1/server/7/containers")
+        expect(fetch.mock.calls[0]).toContain("/api/v1/server/7/containers?keys=1")
         fireEvent.change(screen.getByLabelText("Docker.containerFilter"), { target: { value: "AP" } })
         expect(screen.queryByText("db · db:2")).toBeNull()
         fireEvent.click(screen.getByText("api · api:1"))

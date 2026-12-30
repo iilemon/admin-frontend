@@ -1,3 +1,4 @@
+import {inventory,watchDockerViews} from "@/lib/docker-keys"
 import { mergePage, type Inventory } from "@/lib/docker-inventory"
 import { useEffect, useState } from "react"
 
@@ -18,13 +19,14 @@ export async function readFleet(previous: NodeView[], signal: AbortSignal): Prom
     do {
         const hints = previous.filter(n => n.id > after && n.version).slice(0, 32)
             .map(n => n.id + ":" + n.version).join(",")
-        const path = "/api/v1/docker/containers" + (after ? "?after=" + after : "")
+        const path = "/api/v1/docker/containers" + (after ? "?after=" + after : "") + (after ? "&keys=1" : "?keys=1")
         const response = await fetch(path, {
             signal, credentials: "same-origin", cache: "no-store", redirect: "error",
             headers: hints ? { "X-Nezha-Inventory": hints } : {},
         })
         if (!response.ok) throw new Error("denied")
-        const { success, data }: { success: boolean; data: Batch } = await response.json()
+        const { success, data:raw }: { success: boolean; data: Batch } = await response.json()
+        const data=inventory(raw)
         if (!success || data.disabled || !Array.isArray(data.nodes) || data.nodes.length > 32) throw new Error("unavailable")
         for (const n of data.nodes) {
             if (!Number.isSafeInteger(n.id) || n.id <= after) throw new Error("invalid order")
@@ -91,9 +93,11 @@ export function useDockerFleet() {
                 }
             }
         }
+        const unwatch=watchDockerViews(()=>{cancel();cache.rows=[];setNodes(undefined);setUpdated(undefined)},refresh)
         void refresh()
         document.addEventListener("visibilitychange", refresh)
         return () => {
+            unwatch()
             cancel()
             document.removeEventListener("visibilitychange", refresh)
         }

@@ -26,7 +26,7 @@ test("refreshes the selected server, drops private rows on denial and stops on c
     }).mockRejectedValueOnce(new Error("denied"))
     const view = render(<DockerDialog id={7} onClose={vi.fn()} />)
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-    expect(fetcher).toHaveBeenCalledWith("GET", "/api/v1/server/7/containers?patch=1")
+    expect(fetcher).toHaveBeenCalledWith("GET", "/api/v1/server/7/containers?patch=1&keys=1")
     expect(screen.getByText("Docker.error")).toBeTruthy()
     expect(screen.queryByText("running · healthy")).toBeNull()
     expect(screen.queryByText(/Docker.rebuilt/)).toBeNull()
@@ -47,7 +47,7 @@ test.each(["disabled", "offline", "unavailable", "pending", "stale"])("renders %
 
 test("uses versions only while the same authorized snapshot is available", async () => {
     vi.useFakeTimers()
-    const path = "/api/v1/server/7/containers?patch=1"
+    const path = "/api/v1/server/7/containers?patch=1&keys=1"
     fetcher.mockResolvedValueOnce({
         status: "ready", version: "v1", containers: [{ name: "web", id: "abc", image: "app:v2", state: "running" }],
     }).mockResolvedValueOnce({
@@ -96,7 +96,7 @@ test("a broken delta refetches without a version and denial clears the page", as
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(screen.getByText("secret")).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(10000) })
-    expect(fetcher).toHaveBeenLastCalledWith("GET", "/api/v1/server/3/containers")
+    expect(fetcher).toHaveBeenLastCalledWith("GET", "/api/v1/server/3/containers?keys=1")
     expect(screen.queryByText("secret")).toBeNull()
     expect(screen.getByText("Docker.failed")).toBeTruthy()
 })

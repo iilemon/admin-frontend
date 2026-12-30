@@ -1,3 +1,4 @@
+import {inventory,watchDockerViews} from "@/lib/docker-keys"
 import { createAlertRule, updateAlertRule } from "@/api/alert-rule"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -138,15 +139,16 @@ function Target({ sid, name, pick }: { sid: string; name: string; pick: (v: stri
         if (!sid) return
         const req = new AbortController()
         const reset = () => { if (document.hidden) { req.abort(); set([]) } }
+        const unwatch=watchDockerViews(()=>{req.abort();set([])},()=>{})
         document.addEventListener("visibilitychange", reset)
-        void fetch("/api/v1/server/" + sid + "/containers", {
+        void fetch("/api/v1/server/" + sid + "/containers?keys=1", {
             signal: req.signal, cache: "no-store", redirect: "error",
         }).then(r => r.ok ? r.json() : null).then(r => {
             if (!req.signal.aborted && r?.success && r.data?.status === "ready") {
-                set((r.data.containers ?? []).map(({ name, image }: { name: string; image: string }) => ({ name, image })))
+                set((inventory(r.data as {containers?: {name:string;image:string}[]}).containers ?? []).map(({ name, image }: { name: string; image: string }) => ({ name, image })))
             }
         }).catch(() => {})
-        return () => { req.abort(); document.removeEventListener("visibilitychange", reset) }
+        return () => { unwatch(); req.abort(); document.removeEventListener("visibilitychange", reset) }
     }, [sid])
     return <div className="grid gap-2">
         <Label htmlFor="docker-target">{t("Docker.containerFilter")}</Label>

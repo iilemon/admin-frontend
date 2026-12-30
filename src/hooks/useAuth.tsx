@@ -1,3 +1,4 @@
+import {invalidateDockerViews} from "@/lib/docker-keys"
 import { revokeServerSession } from "@/api/api"
 import { getProfile, login as loginRequest } from "@/api/user"
 import { clearMCPOAuthReturn, consumeMCPOAuthReturn } from "@/lib/mcp-oauth-navigation"
@@ -60,6 +61,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             try {
                 await loginRequest(username, password)
                 const user = await getProfile()
+                invalidateDockerViews()
                 authEpoch.current++
                 user.role = normalizeRole(user.role)
                 setProfile(user)
@@ -83,6 +85,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const loginOauth2 = useCallback(async () => {
         try {
             const user = await getProfile()
+            invalidateDockerViews()
             authEpoch.current++
             user.role = normalizeRole(user.role)
             setProfile(user)
@@ -113,6 +116,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             return
         }
         clearMCPOAuthReturn()
+        invalidateDockerViews()
         authEpoch.current++
         // Non-HttpOnly cookies of older dashboards are still cleared here.
         document.cookie.split(";").forEach(function (c) {

@@ -1,3 +1,4 @@
+import {inventory,watchDockerViews} from "@/lib/docker-keys"
 import { DockerNetwork } from "@/components/docker-network"
 import { fetcher, FetcherMethod } from "@/api/api"
 import {
@@ -37,18 +38,18 @@ export function DockerDialog({ id, onClose }: { id: number; onClose: () => void 
                 const suffix = cached?.version ? `&version=${encodeURIComponent(cached.version)}` : ""
                 const next = await fetcher<Inventory>(
                     FetcherMethod.GET,
-                    `/api/v1/server/${id}/containers?patch=1${suffix}`,
+                    `/api/v1/server/${id}/containers?patch=1&keys=1${suffix}`,
                 )
                 if (active !== generation) return
                 try {
-                    cached = mergePage(cached, next)
+                    cached = mergePage(cached, inventory(next))
                 } catch {
                     if (!cached) throw new Error("Invalid full page")
                     cached = undefined
                     setData(undefined)
-                    const full = await fetcher<Inventory>(FetcherMethod.GET, `/api/v1/server/${id}/containers`)
+                    const full = await fetcher<Inventory>(FetcherMethod.GET, `/api/v1/server/${id}/containers?keys=1`)
                     if (active !== generation) return
-                    cached = mergePage(undefined, full)
+                    cached = mergePage(undefined, inventory(full))
                 }
                 setData(cached)
             } catch {
@@ -58,9 +59,11 @@ export function DockerDialog({ id, onClose }: { id: number; onClose: () => void 
             }
             if (active === generation) timer = setTimeout(refresh, 10000)
         }
+        const unwatch=watchDockerViews(()=>{generation++;clearTimeout(timer);cached=undefined;setData(undefined)},refresh)
         void refresh()
         document.addEventListener("visibilitychange", refresh)
         return () => {
+            unwatch()
             generation++
             document.removeEventListener("visibilitychange", refresh)
             clearTimeout(timer)
