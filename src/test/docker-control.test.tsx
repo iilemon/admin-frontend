@@ -15,7 +15,7 @@ vi.mock("@/hooks/useDockerFleet", async importOriginal => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ profile: { id: 1, role: 0 } }) }))
 vi.mock("react-i18next", () => ({
-    useTranslation: () => ({ t: (key: string) => key }),
+    useTranslation: () => ({ t: (key: string, args?: { replicas?: number }) => args?.replicas ? key + " " + args.replicas : key }),
     initReactI18next: { type: "3rdParty", init: () => undefined },
 }))
 const host: NodeView = { id: 1, name: "node", manage: true, updated_at: 1, status: "ready", changes: [], containers: [] }
@@ -65,7 +65,7 @@ test("management requires a positive capability and edits degrade independently 
 })
 
 test.each([
-    [undefined, "refused"], ["compose_multiple", "compose_multiple"], ["compose_path", "compose_path"],
+    [undefined, "refused"], ["compose_labels", "compose_labels"], ["compose_path", "compose_path"],
     ["compose_path: /private/file.yml", "refused"],
 ])("refused edit (%s) explains the result without enabling confirmation", async (reason, expected) => {
     fetcher.mockResolvedValueOnce({ code: "refused", reason, token: preview.token })
@@ -78,21 +78,24 @@ test.each([
     expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
-const source = { code: "source", compose: true, revision: "a".repeat(64), yaml: "# comment\r\nservices: {}\r\n" }
+const source = { code: "source", compose: true, files: ["compose.yml"], replicas: 1, revision: "a".repeat(64), yaml: "# comment\r\nservices: {}\r\n" }
 const click = (key: string) => act(async () => { fireEvent.click(button(key)) })
 test.each([
     { state: "exited" }, { state: "paused", network_mode: "host" }, { state: "running", health: "unhealthy" },
-])("Compose source remains readable without deployment ($state)", async change => {
+])("Compose source opens independently of replica state ($state)", async change => {
     fetcher.mockResolvedValueOnce(source)
     render(<Controls host={host} row={{...row, ...change, compose: true}}>info</Controls>)
-    await click("viewYaml")
-    expect(screen.getByRole("textbox").hasAttribute("readonly")).toBe(true)
-    expect(screen.queryByText("Docker.op.checkYaml")).toBeNull()
+    await click("compose")
+    expect(screen.getByRole("textbox").hasAttribute("readonly")).toBe(false)
+    expect(screen.queryByRole("combobox")).toBeNull()
     expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
-test("Compose only reads on demand and applies the exact validated draft", async () => {
-    fetcher.mockResolvedValueOnce(source).mockResolvedValueOnce({ ...preview, compose: true }).mockResolvedValueOnce({ code: "done" })
+test("Compose reads files by index, protects unsaved edits and applies only the validated draft", async () => {
+    const files = ["compose.yml", "override.yml"]
+    const override = { ...source, files, revision: "b".repeat(64) }
+    fetcher.mockResolvedValueOnce({ ...source, files }).mockResolvedValueOnce(override)
+        .mockResolvedValueOnce({ ...preview, compose: true, replicas: 3 }).mockResolvedValueOnce({ code: "done" })
     render(<Controls host={host} row={{...row, compose:true}}>info</Controls>)
     expect(request).not.toHaveBeenCalled()
     await click("compose")
@@ -101,14 +104,23 @@ test("Compose only reads on demand and applies the exact validated draft", async
     expect(box.getAttribute("autocomplete")).toBe("off")
     fireEvent.change(box, { target: { value: "字".repeat(22000) } })
     expect(button("checkYaml").hasAttribute("disabled")).toBe(true)
+    const switchFile = () => act(async () => { fireEvent.change(screen.getByRole("combobox"), { target: { value: "1" } }) })
+    vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true)
+    await switchFile()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    await switchFile()
+    const target = { action: "compose", id: row.id, name: row.name, file: 1 }
+    expect(fetcher.mock.calls[1][2]).toEqual(target)
     const yaml = source.yaml + "# edit\r\n"
-    fireEvent.change(box, { target: { value: yaml } })
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: yaml } })
     await click("checkYaml")
     expect(screen.queryByRole("textbox")).toBeNull()
-    const body = { action: "compose", id: row.id, name: row.name, revision: source.revision, yaml }
-    expect(fetcher.mock.calls[1][2]).toEqual(body)
+    expect(screen.getByText("2 · override.yml")).toBeTruthy()
+    expect(screen.getByText("Docker.op.impact 3")).toBeTruthy()
+    const body = { ...target, revision: override.revision, yaml }
+    expect(fetcher.mock.calls[2][2]).toEqual(body)
     await click("applyYaml")
-    expect(fetcher.mock.calls[2][2]).toEqual({ ...body, token: preview.token })
+    expect(fetcher.mock.calls[3][2]).toEqual({ ...body, token: preview.token })
     expect(screen.getByRole("status").textContent).toContain("done")
 })
 
