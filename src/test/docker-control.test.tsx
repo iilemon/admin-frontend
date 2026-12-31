@@ -1,16 +1,18 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { Controls } from "@/components/docker-control"
 import Containers from "@/routes/containers"
 import type { NodeView } from "@/hooks/useDockerFleet"
 
-const fetcher = vi.hoisted(() => vi.fn())
+const fetcher = vi.fn()
+const request = vi.fn(async (path, init) => new Response(JSON.stringify({
+    success: true, data: await fetcher(init.method, path, JSON.parse(init.body), init.signal),
+})))
 const fleet = vi.hoisted(() => ({ nodes: [] as NodeView[], refresh: vi.fn() }))
 vi.mock("@/hooks/useDockerFleet", async importOriginal => ({
     ...await importOriginal<typeof import("@/hooks/useDockerFleet")>(),
     useDockerFleet: () => fleet,
 }))
-vi.mock("@/api/api", () => ({ fetcher, FetcherMethod: { POST: "POST" } }))
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ profile: { id: 1, role: 0 } }) }))
 vi.mock("react-i18next", () => ({
     useTranslation: () => ({ t: (key: string) => key }),
@@ -20,10 +22,16 @@ const host: NodeView = { id: 1, name: "node", manage: true, updated_at: 1, statu
 const row = { name: "web", id: "123", image: "image", state: "running" }
 const preview = { code: "preview", token: "one-use" }
 const button = (key: string) => screen.getByRole("button", { name: "Docker.op." + key })
+beforeEach(() => {
+    vi.stubGlobal("location", { protocol: "http:", hostname: "127.0.0.1" })
+    vi.stubGlobal("fetch", request)
+})
 afterEach(() => {
     cleanup()
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    request.mockClear()
     fetcher.mockReset()
 })
 
@@ -31,7 +39,7 @@ test("management requires a positive capability and edits degrade independently 
     const view = render(<Controls host={{ ...host, manage: undefined }} row={row}>info</Controls>)
     expect(screen.queryByRole("button")).toBeNull()
     const ports = [{ IP: "127.0.0.1", PublicPort: 8123, PrivatePort: 80, Type: "tcp" }]
-    const sample = { ...row, compose: true, ports, network_mode: "bridge" }
+    const sample = { ...row, compose: false, ports, network_mode: "bridge" }
     const show = (change: Partial<typeof sample> & {health?: string}) =>
         view.rerender(<Controls host={host} row={{...sample, ...change}}>info</Controls>)
     const edit = (key: string) => screen.getByRole("button", {name: new RegExp(key)})
@@ -49,6 +57,10 @@ test("management requires a positive capability and edits degrade independently 
     expect(edit("Docker.bindings").hasAttribute("disabled")).toBe(false)
     show({ ports: [...ports, ...ports] })
     expect(edit("Docker.bindings").hasAttribute("disabled")).toBe(true)
+    vi.stubGlobal("location", { protocol: "http:", hostname: "remote.invalid" })
+    show({ compose: true })
+    expect(button("compose").hasAttribute("disabled")).toBe(true)
+    expect(screen.queryByText("Docker.op.policy")).toBeNull()
     expect(fetcher).not.toHaveBeenCalled()
 })
 
@@ -58,14 +70,70 @@ test.each([
 ])("refused edit (%s) explains the result without enabling confirmation", async (reason, expected) => {
     fetcher.mockResolvedValueOnce({ code: "refused", reason, token: preview.token })
     render(<Controls host={host} row={{...row, compose:true}}>info</Controls>)
-    fireEvent.click(screen.getByRole("button", {name: /Docker.op.policy/}))
-    fireEvent.change(screen.getByRole("combobox"), {target: {value: "always"}})
-    await act(async () => { fireEvent.click(button("plan")) })
+    await act(async () => { fireEvent.click(button("compose")) })
     expect(screen.getByRole("status").textContent).toBe("Docker.op." + expected)
-    expect(screen.queryByText("Docker.op.apply")).toBeNull()
+    expect(screen.queryByText("Docker.op.applyYaml")).toBeNull()
     fireEvent.click(button("back"))
     expect(button("stop").hasAttribute("disabled")).toBe(false)
     expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+const source = { code: "source", compose: true, revision: "a".repeat(64), yaml: "# comment\r\nservices: {}\r\n" }
+const click = (key: string) => act(async () => { fireEvent.click(button(key)) })
+test("Compose only reads on demand and applies the exact validated draft", async () => {
+    fetcher.mockResolvedValueOnce(source).mockResolvedValueOnce({ ...preview, compose: true }).mockResolvedValueOnce({ code: "done" })
+    render(<Controls host={host} row={{...row, compose:true}}>info</Controls>)
+    expect(request).not.toHaveBeenCalled()
+    await click("compose")
+    expect(request.mock.calls[0][1]).toMatchObject({ cache: "no-store", redirect: "error", headers: { "X-Nezha-User": "1" } })
+    const box = screen.getByRole("textbox")
+    expect(box.getAttribute("autocomplete")).toBe("off")
+    fireEvent.change(box, { target: { value: "字".repeat(22000) } })
+    expect(button("checkYaml").hasAttribute("disabled")).toBe(true)
+    const yaml = source.yaml + "# edit\r\n"
+    fireEvent.change(box, { target: { value: yaml } })
+    await click("checkYaml")
+    expect(screen.queryByRole("textbox")).toBeNull()
+    const body = { action: "compose", id: row.id, name: row.name, revision: source.revision, yaml }
+    expect(fetcher.mock.calls[1][2]).toEqual(body)
+    await click("applyYaml")
+    expect(fetcher.mock.calls[2][2]).toEqual({ ...body, token: preview.token })
+    expect(screen.getByRole("status").textContent).toContain("done")
+})
+
+test("clears source on revocation and ignores a late response after hiding", async () => {
+    let deliver!: (value: unknown) => void
+    fetcher.mockResolvedValueOnce(source).mockImplementationOnce(() => new Promise(resolve => { deliver = resolve }))
+    const page = (manage: boolean) => <Controls host={{ ...host, manage }} row={{...row, compose:true}}>info</Controls>
+    const view = render(page(true))
+    await click("compose")
+    expect(screen.getByRole("textbox")).toBeTruthy()
+    view.rerender(page(false))
+    view.rerender(page(true))
+    expect(screen.queryByRole("textbox")).toBeNull()
+    fireEvent.click(button("compose"))
+    fireEvent(document, new Event("visibilitychange"))
+    await act(async () => { deliver(source) })
+    expect(screen.queryByRole("textbox")).toBeNull()
+})
+
+test("server links filter authorized rows and revoked details disappear", () => {
+    const other = { ...host, id: 2, containers: [{ ...row, name: "other" }] }
+    fleet.nodes = [{ ...host, containers: [row] }, other]
+    const view = render(<Containers server="1" />)
+    expect(screen.queryByText("other")).toBeNull()
+    fireEvent.click(screen.getByText("web"))
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    fleet.nodes = [other]
+    view.rerender(<Containers server="1" />)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.queryByText("web")).toBeNull()
+    expect(screen.queryByText("other")).toBeNull()
+    fireEvent.click(screen.getByText("Docker.reset"))
+    expect(screen.getByText("other")).toBeTruthy()
+    fleet.nodes = []
+    view.rerender(<Containers server="1" />)
+    expect(screen.getAllByText("Docker.nodata").length).toBeGreaterThan(0)
 })
 
 test("deletion requires the stopped target name and the issued preview", async () => {

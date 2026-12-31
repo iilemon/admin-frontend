@@ -1,35 +1,24 @@
-import { useDockerEntry } from "@/components/docker-entry"
-import { act, render, screen } from "@testing-library/react"
+import { DockerItem } from "@/components/docker-entry"
+import { render, screen } from "@testing-library/react"
+import { MemoryRouter } from "react-router-dom"
 import { expect, test, vi } from "vitest"
 
 const settings = vi.hoisted(() => ({ data: { config: {} as Record<string, string> }, error: false }))
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock("swr", () => ({ default: (_: string, fetcher: unknown) => {
     expect(fetcher).toBeNull()
     return settings
 } }))
-vi.mock("@/components/docker-dialog", () => ({ DockerDialog: () => <p>inventory</p> }))
+vi.mock("@/components/ui/dropdown-menu", () => ({ DropdownMenuItem: ({ children }: { children: React.ReactNode }) => children }))
 
-test("legacy or disabled settings hide the entry and revoke an open view", async () => {
-    let open: ((id: number) => void) | undefined
-    function Page() {
-        const entry = useDockerEntry()
-        open = entry.openDocker
-        return <>{entry.dialog}</>
-    }
-    const view = render(<Page />)
-    expect(open).toBeUndefined()
-    expect(view.container.textContent).toBe("")
+test("only a capable dashboard links directly to the selected server", () => {
+    const page = () => <MemoryRouter><DockerItem id={7} /></MemoryRouter>
+    const view = render(page())
+    expect(screen.queryByRole("link")).toBeNull()
     settings.data.config.docker_visibility = "hidden"
-    view.rerender(<Page />)
-    await act(async () => open?.(7))
-    expect(await screen.findByText("inventory")).toBeTruthy()
+    view.rerender(page())
+    expect(screen.getByRole("link").getAttribute("href")).toBe("/dashboard/containers?server=7")
     settings.error = true
-    view.rerender(<Page />)
-    expect(view.container.textContent).toBe("")
-    settings.error = false
-    settings.data.config.docker_visibility = ""
-    view.rerender(<Page />)
-    expect(open).toBeUndefined()
-    expect(view.container.textContent).toBe("")
-    view.unmount()
+    view.rerender(page())
+    expect(screen.queryByRole("link")).toBeNull()
 })

@@ -1,5 +1,18 @@
-import { fetcher, FetcherMethod } from "@/api/api"
+import { csrfHeaders, FetcherMethod } from "@/api/api"
 import { inventory, watchDockerViews } from "./docker-keys"
+
+// Avoid redirects, shared caches and error strings derived from private bodies.
+export async function dockerRequest<T>(path: string, signal: AbortSignal, headers: Record<string,string> = {}, body?: object): Promise<T> {
+    const response = await fetch(path, {
+        mode: "same-origin", cache: "no-store", redirect: "error", signal,
+        method: body ? "POST" : "GET",
+        headers: body ? { ...headers, "Content-Type": "application/json", ...csrfHeaders(FetcherMethod.POST, path) } : headers,
+        body: JSON.stringify(body),
+    })
+    const result = response.ok && await response.json()
+    if (result.success !== true || signal.aborted) throw new Error("Unavailable")
+    return result.data
+}
 
 // One in-flight read, one timer and one authorized base per open view.
 // Hiding or revoking a view drops its base. Even an unresponsive fetch
@@ -49,21 +62,11 @@ export function observeDocker<T>(
     return { refresh, close }
 }
 
-export function observeInventory(id: number, publish: (page?: Inventory | null) => void, poll = false) {
-    const path = "/api/v1/server/" + id + "/containers?"
-    publish()
-    return observeDocker<Inventory>(async (signal, previous) => {
-        const read = (query: string) => fetcher<Inventory>(FetcherMethod.GET, path + query, undefined, signal)
-        const suffix = previous?.version ? "&version=" + encodeURIComponent(previous.version) : ""
-        const raw = await read(poll ? "patch=1&keys=1" + suffix : "keys=1")
-        try {
-            return mergePage(previous, inventory(raw))
-        } catch (error) {
-            if (!previous || signal.aborted) throw error
-            publish()
-            return mergePage(undefined, inventory(await read("keys=1")))
-        }
-    }, publish, poll ? 10000 : 0).close
+export function observeInventory(id: number, publish: (page?: Inventory | null) => void) {
+    return observeDocker<Inventory>(async signal => {
+        const raw = await dockerRequest<Inventory>("/api/v1/server/" + id + "/containers?keys=1", signal)
+        return mergePage(undefined, inventory(raw))
+    }, publish, 0).close
 }
 
 export interface Inventory {
@@ -89,8 +92,6 @@ export interface Inventory {
         health?: string
         network_mode?: string
         ports?: "limit" | { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[]
-        network?: string
-        published?: string
     }> | null
     changes: Array<{
         id: string

@@ -72,7 +72,7 @@ function Details({ entry, close, register }: { entry: Entry; close: () => void; 
                         <dt className="text-muted-foreground">{t("Docker.image")}</dt>
                         <dd className="break-all font-mono leading-5">{row.image}</dd>
                     </div>
-                    <DockerNetwork row={row} grid />
+                    <DockerNetwork row={row} />
                     <div className="space-y-1">
                         <dt className="text-muted-foreground">{t("Docker.healthTitle")}</dt>
                         <dd>{health ? <Status value={health} /> : t("Docker.unreported")}</dd>
@@ -150,14 +150,14 @@ function ChangeRow({ host, event }: { host: NodeView; event: Change }) {
     </div>
 }
 
-export default function Containers() {
+export default function Containers({ server = "*" }: { server?: string }) {
     const { t } = useTranslation()
     const { nodes, busy, updated, refresh } = useDockerFleet()
     const { register, notices } = useControlReceipts(nodes)
     const [selected, setSelected] = useState("")
     const [page, setPage] = useState(0)
     const [tab, setTab] = useState("list")
-    const [node, setNode] = useState("*")
+    const [node, setNode] = useState(server)
     const [state, setState] = useState("*")
     const [search, setSearch] = useState("")
     const all = nodes ?? []
@@ -184,13 +184,12 @@ export default function Containers() {
     ]
     useEffect(() => {
         if (selected && !selectedRow) setSelected("")
-        if (node !== "*" && !hosts.length) setNode("*")
-    }, [selected, selectedRow, node, hosts.length])
+    }, [selected, selectedRow])
     const changeTab = (v: string) => { setTab(v); setPage(0) }
     const clear = () => { setNode("*"); setState("*"); setSearch(""); setPage(0) }
     const label = (key: string) => t("Docker." + key)
-    const message = !all.length ? "nodata" : tab === "recent" ? "noChanges"
-        : !reporting ? "noCurrent" : !entries.length ? "empty" : "noMatch"
+    const message = !hosts.length ? "nodata" : tab === "recent" ? "noChanges"
+        : !hosts.some(h => h.status === "ready") ? "noCurrent" : !hosts.some(h => h.containers?.length) ? "empty" : "noMatch"
     return <main className="mx-auto px-3 pt-6">
         <Visibility />
         {notices}
@@ -236,7 +235,8 @@ export default function Containers() {
                         {search && <button aria-label={label("reset")} className="absolute right-2 top-2.5" onClick={() => setSearch("")}><X className="size-4" /></button>}
                     </div>}
                     <Pick label={label("allHosts")} value={node} change={v => { setNode(v); setPage(0) }}
-                        options={[["*",label("allHosts")],...all.map(h => [String(h.id),h.name+" · #"+h.id])]} />
+                        options={[["*",label("allHosts")], ...(!hosts.length && node !== "*" ? [[node,label("nodata")]] : []),
+                            ...all.map(h => [String(h.id),h.name+" · #"+h.id])]} />
                     {tab === "list" && <Pick label={label("allStates")} value={state} change={v => { setState(v); setPage(0) }}
                         options={[["*",label("allStates")],...["issues",...states,"unhealthy","healthy","starting"].map(v => [v,label(v)])]} />}
                 </div>

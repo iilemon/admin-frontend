@@ -1,6 +1,8 @@
 import { ArrowRightLeft, ChevronRight, Cpu, MemoryStick, Play, Repeat2, RotateCcw, Square, Trash2 } from "lucide-react"
 import { invalidateDockerViews, watchDockerViews } from "@/lib/docker-keys"
 import { FetcherMethod, fetcher } from "@/api/api"
+import { dockerRequest } from "@/lib/docker-inventory"
+import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
@@ -30,10 +32,17 @@ export function Visibility() {
     </label>
 }
 
-type Reply = { code: string; reason?: string; token?: string; before?: string; after?: string; compose?: boolean }
+type Reply = { code: string; reason?: string; token?: string; before?: string; after?: string }
+type Source = { revision: string; yaml: string }
+const bytes = (text: string) => new TextEncoder().encode(text).length
+function secureOrigin() {
+    return location.protocol === "https:" || location.protocol === "http:" &&
+        (location.hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(location.hostname))
+}
+
 const composeReasons = new Set([
     "compose_labels", "compose_multiple", "compose_path", "compose_mismatch",
-    "compose_yaml", "compose_variable", "compose_unsafe",
+    "compose_yaml", "compose_cli", "compose_unsafe",
 ])
 const edits = [
     { key: "port", icon: ArrowRightLeft, min: 1024, max: 65535 },
@@ -104,27 +113,40 @@ export function Controls({ host, row, children, register }: Target & { children:
     const editBlocked = !!health && health !== "healthy"
     const running = row.state === "running"
     const bindings = Array.isArray(row.ports) ? row.ports.filter(p => p.PublicPort) : []
-    const bridge = ["bridge", "default"].includes(row.network_mode ?? row.network ?? "")
+    const bridge = ["bridge", "default"].includes(row.network_mode ?? "")
     const binding = running && bridge && bindings.length === 1 && ["127.0.0.1", "::1"].includes(bindings[0].IP ?? "")
         && ["tcp", "udp"].includes(bindings[0].Type) ? bindings[0] : undefined
     const [action, choose] = useState("")
     const [value, change] = useState("")
+    const [source, setSource] = useState<Source>()
+    const crlf = useRef(false)
     const [confirm, type] = useState("")
     const [busy, setBusy] = useState(false) // Disable repeat confirmation while a result is pending.
     const [reply, show] = useState<Reply>()
     const [seconds, tick] = useState(0)
     const until = useRef(0)
     const request = useRef(0)
+    const pending = useRef<AbortController | null>(null)
     const preview = reply?.code === "preview"
+    const compose = action === "compose"
     const edit = edits.find(e => e.key === action)
     const port = action === "port"
     const deleting = action === "delete"
-    const valid = !edit || !editBlocked && (action === "policy" ? !!value :
+    const valid = compose ? source?.yaml && bytes(source.yaml) <= 65536 : !edit || !editBlocked && (action === "policy" ? !!value :
         /^\d+$/.test(value) && Number(value) >= edit.min! && Number(value) <= edit.max! &&
         (!port || (!!binding && Number(value) !== binding.PublicPort)))
 
-    function reset() {
+    function finish(code: string) {
+        setSource(undefined)
+        show({ code })
+    }
+    function cancel() {
         request.current++
+        pending.current?.abort()
+    }
+    function reset() {
+        cancel()
+        setSource(undefined)
         setBusy(false)
         show(undefined)
         type("")
@@ -133,18 +155,20 @@ export function Controls({ host, row, children, register }: Target & { children:
     }
     useEffect(() => {
         reset()
+        const close = watchDockerViews(reset, () => {})
         document.addEventListener("visibilitychange", reset)
         return () => {
-            request.current++
+            cancel()
+            close()
             document.removeEventListener("visibilitychange", reset)
         }
-    }, [reason, profile?.id, editBlocked, binding?.PublicPort])
+    }, [reason, profile?.id, editBlocked, binding?.PublicPort, row.compose])
     useEffect(() => {
         if (!preview || busy) return
         const timer = window.setInterval(() => {
             const left = Math.ceil((until.current - Date.now()) / 1000)
             if (left <= 0) {
-                show({ code: "expired" })
+                finish("expired")
                 type("")
             } else tick(left)
         }, 500)
@@ -152,37 +176,58 @@ export function Controls({ host, row, children, register }: Target & { children:
     }, [preview, busy])
 
     async function send(next: string) {
-        if (busy || reason || !valid || document.hidden) return
-        if (preview && (!reply.token || until.current <= Date.now())) {
-            show({ code: "expired" })
-            return
-        }
+        if (busy || reason || !valid || document.hidden || !profile?.id || (next === "compose" && !secureOrigin())) return
+        if (preview && (!reply.token || until.current <= Date.now())) return finish("expired")
         const report = preview ? register?.({ host, row }, next) : undefined
-        if (preview && register && !report) return show({ code: "unavailable" })
+        if (preview && register && !report) return finish("unavailable")
         choose(next)
         setBusy(true)
         const seq = ++request.current
         const deadline = Date.now() + 25000
         const task = new AbortController()
+        pending.current = preview ? null : task
         const timeout = setTimeout(() => task.abort(), preview ? 50000 : 25000)
         try {
-            const result = await fetcher<Reply>(FetcherMethod.POST, "/api/v1/server/" + host.id + "/containers/control", {
-                action: next, id: row.id, name: row.name, old: next === "port" ? binding?.PublicPort : 0,
-                value, token: reply?.token, confirm,
-            }, task.signal)
+            const path = "/api/v1/server/" + host.id + "/containers/control"
+            const target = { action: next, id: row.id, name: row.name, token: reply?.token }
+            const yaml = next === "compose"
+            if (preview) setSource(undefined)
+            const data = await dockerRequest<Reply & Partial<Source> & { compose?: boolean }>(
+                path, task.signal, yaml ? { "X-Nezha-User": String(profile.id) } : {},
+                yaml ? { ...target, ...source } : { ...target, old: next === "port" ? binding?.PublicPort : 0, value, confirm },
+            )
+            let result: Reply = data
+            if (yaml) {
+                if (!preview && deadline <= Date.now()) throw new Error()
+                if (!source && data.code === "source" && data.compose === true &&
+                    typeof data.yaml === "string" && bytes(data.yaml) <= 65536 &&
+                    typeof data.revision === "string" && /^[0-9a-f]{64}$/.test(data.revision)) {
+                    if (seq === request.current && !document.hidden) {
+                        crlf.current = data.yaml.includes("\r\n")
+                        setSource({ yaml: data.yaml, revision: data.revision })
+                    }
+                    return
+                }
+                if (data.code === "preview" && (data.compose !== true || !source || preview)) throw new Error()
+                result = { code: data.code, reason: data.reason, token: data.token }
+            }
             const code = outcome(result.code)
             report?.(code)
             if (seq !== request.current || document.hidden) return
             if (preview || result.code !== "preview") {
-                return show({ code, reason: !preview && code === "refused" && composeReasons.has(result.reason ?? "") ? result.reason : undefined })
+                if (!preview && code === "refused" && composeReasons.has(result.reason ?? "")) {
+                    if (result.reason !== "compose_yaml") setSource(undefined)
+                    return show({ code, reason: result.reason })
+                }
+                return finish(code)
             }
-            if (!result.token || deadline <= Date.now()) return show({ code: "expired" })
+            if (!result.token || deadline <= Date.now()) return finish("expired")
             until.current = deadline
             tick(Math.ceil((deadline - Date.now()) / 1000))
             show(result)
         } catch {
             report?.("uncertain")
-            if (seq === request.current) show({ code: preview ? "uncertain" : "unavailable" })
+            if (seq === request.current) finish(preview ? "uncertain" : "unavailable")
         } finally {
             clearTimeout(timeout)
             if (seq === request.current) { setBusy(false); type("") }
@@ -201,12 +246,15 @@ export function Controls({ host, row, children, register }: Target & { children:
                 </Button>
             </div>
         </div>
-        <section className="min-w-0 text-sm">
+        {typeof row.compose === "boolean" && <section className="min-w-0 text-sm">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                 <strong>{label("edit")}</strong>
-                {(editBlocked || row.compose) && <small className="text-muted-foreground">{label(editBlocked ? "health" : "syncFile")}</small>}
+                {editBlocked && <small className="text-muted-foreground">{label("health")}</small>}
             </div>
-            <div className="divide-y rounded-lg border">
+            {row.compose ? <>
+                <Button variant="outline" disabled={editBlocked || !secureOrigin()} onClick={() => send("compose")}>{label("compose")}</Button>
+                <p className="mt-2 text-xs text-muted-foreground">{label(secureOrigin() ? "secrets" : "secure")}</p>
+            </> : <div className="divide-y rounded-lg border">
                 {edits.map(({key, icon: Icon, min, max}) => <button key={key}
                     className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground"
                     disabled={editBlocked || (key === "port" && !binding)} onClick={() => choose(key)}>
@@ -218,8 +266,8 @@ export function Controls({ host, row, children, register }: Target & { children:
                     </span>
                     <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </button>)}
-            </div>
-        </section>
+            </div>}
+        </section>}
         <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
             {label("stoppedOnly")}
             <Button variant="outline" size="sm" disabled={running} onClick={() => send("delete")}><Trash2 />{label("delete")}</Button>
@@ -237,7 +285,12 @@ export function Controls({ host, row, children, register }: Target & { children:
             </span>}
         </div>
         {reply && !preview ? <p role="status">{label(reply.reason || reply.code)}</p> : <>
-            {preview ? <dl className="divide-y rounded-lg border">
+            {compose ? !preview && source && <Textarea aria-label="Compose YAML" wrap="off" autoComplete="off" autoCorrect="off"
+                spellCheck={false} autoCapitalize="off" translate="no" className="h-[36dvh] min-w-0 font-mono text-sm"
+                disabled={busy} value={source.yaml} onChange={e => {
+                    const text = e.target.value
+                    setSource({ ...source, yaml: crlf.current ? text.replace(/\n/g, "\r\n") : text })
+                }} /> : preview ? <dl className="divide-y rounded-lg border">
                 {[["before",reply.before],["after",reply.after]].map(([key, val], i) =>
                     <div key={key} className={"grid grid-cols-[28%_1fr] gap-2 p-3 " + (i ? "bg-emerald-500/10" : "")}>
                         <dt>{label(key!)}</dt><dd className="break-all font-mono text-xs">{format(val)}</dd>
@@ -254,7 +307,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             </>}
             <div className="space-y-1 rounded-lg bg-amber-500/10 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
                 {port && <strong className="block">{label("rebuild")}</strong>}
-                {label(warning)} {edit && (reply?.compose ?? row.compose) && label("syncFile")}
+                {label(compose ? preview ? "impact" : "editYaml" : warning)}
             </div>
             {preview && deleting && <Input aria-label={label("loss")} placeholder={row.name} value={confirm} disabled={busy}
                 onChange={e => type(e.target.value)} autoComplete="off" />}
@@ -262,10 +315,10 @@ export function Controls({ host, row, children, register }: Target & { children:
         </>}
         <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
             {busy && <span role="status" className="mr-auto">{t("Loading")}</span>}
-            <Button variant="outline" disabled={busy} onClick={() => preview && edit ? show(undefined) : reset()}>{label("back")}</Button>
-            {(!reply || preview) && <Button variant={deleting ? "destructive" : "default"}
+            <Button variant="outline" disabled={busy} onClick={() => (preview && edit) || (source && reply) ? show(undefined) : reset()}>{label("back")}</Button>
+            {(!reply || preview) && (!compose || source) && <Button variant={deleting ? "destructive" : "default"}
                 disabled={busy || !valid || (preview && deleting && confirm !== row.name)} onClick={() => send(action)}>
-                {label(preview ? (port ? "applyPort" : "apply") : "plan")}
+                {label(compose ? preview ? "applyYaml" : "checkYaml" : preview ? (port ? "applyPort" : "apply") : "plan")}
             </Button>}
         </div>
     </section>

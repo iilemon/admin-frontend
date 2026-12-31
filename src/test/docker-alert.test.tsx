@@ -44,12 +44,10 @@ test("switching hosts cancels a pending picker and denial discards options", asy
     expect(fetch).toHaveBeenCalledTimes(3)
 })
 
-test.each(["all", "long", "short"])("server-wide or exact name selection (%s)", async mode => {
+test.each(["all", "specific"])("server-wide or exact name selection (%s)", async mode => {
     const specific = mode !== "all"
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ success: true, data: mode === "short" ? {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ success: true, data: {
         q: "ready", c: [{ n: "api", g: "api:1", i: "temporary" }, { n: "db", g: "db:2" }],
-    } : {
-        status: "ready", containers: [{ name: "api", image: "api:1", id: "temporary" }, { name: "db", image: "db:2" }],
     } })))
     openPicker(fetch)
     select(1,"1")

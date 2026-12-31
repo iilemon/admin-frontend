@@ -3,7 +3,7 @@ import { deleteServer } from "@/api/server"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { BatchMoveServerIcon } from "@/components/batch-move-server-icon"
 import { CopyButton } from "@/components/copy-button"
-import { DockerItem, useDockerEntry } from "@/components/docker-entry"
+import { DockerItem } from "@/components/docker-entry"
 import { ForceUpdateMenu } from "@/components/force-update-menu"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { InstallCommandsMenu } from "@/components/install-commands"
@@ -45,7 +45,6 @@ export default function ServerPage() {
         revalidateOnReconnect: false,
     })
     const { serverGroups } = useServer()
-    const { openDocker, dialog } = useDockerEntry()
     // 分组是进页之后才拉回来的，而且每次切换路由都会重新拉。列定义不能依赖它：
     // 分组一到，列定义就得重建，这之前已经打开的编辑弹窗会被关掉（见下面的说明）。
     // 所以列里通过 ref 读取最新的分组，分组变化时改为让数据换一个引用来重算各行的值。
@@ -206,7 +205,7 @@ export default function ServerPage() {
                                         />
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end">
-                                        <DockerItem id={s.id} open={openDocker} />
+                                        <DockerItem id={s.id} />
                                         <DropdownMenuItem asChild>
                                             <TerminalButton id={s.id} menuItem />
                                         </DropdownMenuItem>
@@ -224,7 +223,7 @@ export default function ServerPage() {
                 },
             },
         ],
-        [mutate, t, openDocker],
+        [mutate, t],
     )
 
     const dataCache = useMemo(() => {
@@ -245,7 +244,6 @@ export default function ServerPage() {
 
     return (
         <div className="px-3 max-w-7xl mx-auto">
-            {dialog}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-3 mt-6 mb-4">
                 <h1 className="text-3xl font-bold tracking-tight">{t("Server")}</h1>
                 <HeaderButtonGroup

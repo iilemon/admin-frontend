@@ -87,17 +87,15 @@ async function failedResponseMessage(response: Response): Promise<string> {
     return response.statusText || `HTTP ${response.status}`
 }
 
-export async function fetcher<T>(method: FetcherMethod, path: string, data?: any, signal?: AbortSignal): Promise<T> {
+export async function fetcher<T>(method: FetcherMethod, path: string, data?: any): Promise<T> {
     let response
     if (method === FetcherMethod.GET || method === FetcherMethod.DELETE) {
         response = await fetch(buildUrl(path, data), {
-            ...(signal && { signal, cache: "no-store" as const, redirect: "error" as const }),
             method: method,
             headers: csrfHeaders(method, path),
         })
     } else {
         response = await fetch(path, {
-            ...(signal && { signal, redirect: "error" as const }),
             method: method,
             headers: {
                 "Content-Type": "application/json",
