@@ -1,10 +1,6 @@
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import en from "@/locales/en/docker.json"
 import zh from "@/locales/zh-CN/docker.json"
 import i18n from "i18next"
-import { Container } from "lucide-react"
-import { Link } from "react-router-dom"
-import { useTranslation } from "react-i18next"
 import useSWR from "swr"
 
 function register() {
@@ -18,17 +14,4 @@ else i18n.on("initialized", register)
 export function useDockerEnabled() {
     const { data, error } = useSWR<{ config?: { docker_visibility?: string } }>("/api/v1/setting", null)
     return !error && !!data?.config?.docker_visibility
-}
-
-export function DockerItem({ id }: { id: number }) {
-    const { t } = useTranslation()
-    if (!useDockerEnabled()) return null
-    return (
-        <DropdownMenuItem asChild>
-            <Link to={"/dashboard/containers?server=" + id}>
-                <Container className="h-4 w-4" />
-                {t("Docker.title")}
-            </Link>
-        </DropdownMenuItem>
-    )
 }

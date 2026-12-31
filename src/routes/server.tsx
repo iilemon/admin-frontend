@@ -3,7 +3,6 @@ import { deleteServer } from "@/api/server"
 import { ActionButtonGroup } from "@/components/action-button-group"
 import { BatchMoveServerIcon } from "@/components/batch-move-server-icon"
 import { CopyButton } from "@/components/copy-button"
-import { DockerItem } from "@/components/docker-entry"
 import { ForceUpdateMenu } from "@/components/force-update-menu"
 import { HeaderButtonGroup } from "@/components/header-button-group"
 import { InstallCommandsMenu } from "@/components/install-commands"
@@ -205,7 +204,6 @@ export default function ServerPage() {
                                         />
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end">
-                                        <DockerItem id={s.id} />
                                         <DropdownMenuItem asChild>
                                             <TerminalButton id={s.id} menuItem />
                                         </DropdownMenuItem>
