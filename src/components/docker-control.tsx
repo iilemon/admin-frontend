@@ -97,7 +97,20 @@ function readOnlyReason({ host, row }: Target, role?: number) {
 
 function lifecycleReason(row: Container) {
     if (!["running", "exited"].includes(row.state)) return "wrongState"
-    if (row.network_mode === "host" || row.network_mode?.startsWith("container:")) return "network"
+}
+
+// The Agent identifies a binding by host port. Group dual-stack addresses
+// only when they point to the same container port and protocol.
+function hostPorts(row: Container) {
+    if (row.state !== "running" || !["bridge", "default"].includes(row.network_mode ?? "") || !Array.isArray(row.ports)) return []
+    const ports = row.ports.filter(p => p.PublicPort)
+    return [...new Set(ports.map(p => p.PublicPort!))].flatMap(port => {
+        const group = ports.filter(p => p.PublicPort === port)
+        const { PrivatePort, Type } = group[0]
+        if (!["tcp", "udp"].includes(Type) || group.some(p => p.PrivatePort !== PrivatePort || p.Type !== Type)) return []
+        const addresses = group.map(p => p.IP?.includes(":") ? "[" + p.IP + "]" : p.IP || "*")
+        return [{ port, addresses, target: PrivatePort + "/" + Type }]
+    })
 }
 
 export function canManage(target: Target, role?: number) {
@@ -113,10 +126,10 @@ export function Controls({ host, row, children, register }: Target & { children:
     const editBlocked = !row.compose && !!health && health !== "healthy"
     const running = row.state === "running"
     const lifecycle = !lifecycleReason(row)
-    const bindings = Array.isArray(row.ports) ? row.ports.filter(p => p.PublicPort) : []
-    const bridge = ["bridge", "default"].includes(row.network_mode ?? "")
-    const binding = running && bridge && bindings.length === 1 && ["127.0.0.1", "::1"].includes(bindings[0].IP ?? "")
-        && ["tcp", "udp"].includes(bindings[0].Type) ? bindings[0] : undefined
+    const ports = hostPorts(row)
+    const portSignature = JSON.stringify(ports)
+    const [selected, select] = useState<number>()
+    const binding = selected ? ports.find(p => p.port === selected) : ports[0]
     const [action, choose] = useState("")
     const [value, change] = useState("")
     const [source, setSource] = useState<Source>()
@@ -133,7 +146,7 @@ export function Controls({ host, row, children, register }: Target & { children:
     const edit = port || action === "policy"
     const deleting = action === "delete"
     const valid = compose ? source?.yaml && bytes(source.yaml) <= 65536 : !edit || !editBlocked && (port
-        ? binding && /^\d+$/.test(value) && Number(value) >= minPort && Number(value) <= maxPort && Number(value) !== binding.PublicPort
+        ? binding && /^\d+$/.test(value) && Number(value) >= minPort && Number(value) <= maxPort && Number(value) !== binding.port
         : !!value)
 
     function finish(code: string) {
@@ -150,6 +163,7 @@ export function Controls({ host, row, children, register }: Target & { children:
         setBusy(false)
         show(undefined)
         type("")
+        select(undefined)
         choose("")
         change("")
     }
@@ -162,7 +176,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             close()
             document.removeEventListener("visibilitychange", reset)
         }
-    }, [reason, profile?.id, host.id, row.id, editBlocked, binding?.PublicPort, row.compose])
+    }, [reason, profile?.id, host.id, row.id, editBlocked, row.state, row.compose, portSignature])
     useEffect(() => {
         if (!preview || busy) return
         const timer = window.setInterval(() => {
@@ -197,7 +211,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             if (preview || loading) setSource(undefined)
             const data = await dockerRequest<Reply & Partial<Source> & { compose?: boolean }>(
                 path, task.signal, yaml ? { "X-Nezha-User": String(profile.id) } : {},
-                !yaml ? { ...target, old: next === "port" ? binding?.PublicPort : 0, value, confirm } :
+                !yaml ? { ...target, old: next === "port" ? binding?.port : 0, value, confirm } :
                     draft ? { ...target, file: draft.file, revision: draft.revision, yaml: draft.yaml } :
                     { ...target, file: file ?? 0 },
             )
@@ -262,12 +276,12 @@ export function Controls({ host, row, children, register }: Target & { children:
             </> : <div className="divide-y rounded-lg border">
                 {Object.entries(edits).map(([key, Icon]) => <button key={key}
                     className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground"
-                    disabled={editBlocked || (key === "port" && !binding)} onClick={() => choose(key)}>
+                    disabled={editBlocked || (key === "port" && !ports.length)} onClick={() => choose(key)}>
                     <Icon className="size-4 shrink-0 text-muted-foreground" />
                     {key === "port" ? t("Docker.bindings") : label(key)}
                     <span className="ml-auto text-right text-xs text-muted-foreground">
                         {key === "policy" ? label("inPlace") : binding
-                            ? <span className="rounded bg-amber-100 px-1.5 py-1 text-amber-900">{label("rebuild")}</span> : label("loopback")}
+                            ? <span className="rounded bg-amber-100 px-1.5 py-1 text-amber-900">{label("rebuild")}</span> : label("noPort")}
                     </span>
                     <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </button>)}
@@ -278,9 +292,8 @@ export function Controls({ host, row, children, register }: Target & { children:
             <Button variant="outline" size="sm" disabled={running} onClick={() => send("delete")}><Trash2 />{label("delete")}</Button>
         </div>}
     </>
-    const format = (v?: string) => port && binding
-        ? (binding.IP === "::1" ? "[::1]" : binding.IP) + ":" + v + " → " + binding.PrivatePort + "/" + binding.Type
-        : v || "—"
+    const format = (v?: string, item = binding) => port && item
+        ? item.addresses.map(address => address + ":" + v).join(", ") + " → " + item.target : v || "—"
     const warning = deleting ? "loss" : port ? "interrupt" : "warn"
     return <section className="grid min-w-0 gap-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -308,9 +321,10 @@ export function Controls({ host, row, children, register }: Target & { children:
                         <dt>{label(key!)}</dt><dd className="break-all font-mono text-xs">{format(val)}</dd>
                     </div>)}
             </dl> : edit && <>
-                {port && <div className="flex flex-wrap justify-between gap-2 rounded-md bg-muted p-3">
-                    {label("before")}<code>{format(String(binding?.PublicPort))}</code>
-                </div>}
+                {port && <select aria-label={label("before")} disabled={busy} className="min-w-0 rounded-md border bg-background p-2"
+                    value={binding?.port} onChange={e => { select(Number(e.target.value)); change("") }}>
+                    {ports.map(p => <option key={p.port} value={p.port}>{format(String(p.port), p)}</option>)}
+                </select>}
                 {action === "policy" ? <select aria-label={label(action)} disabled={busy} className="rounded-md border bg-background p-2"
                     value={value} onChange={e => change(e.target.value)}>
                     {["","no","always","unless-stopped","on-failure"].map(k => <option key={k} value={k}>{k || "—"}</option>)}

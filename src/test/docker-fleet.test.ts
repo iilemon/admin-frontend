@@ -49,7 +49,7 @@ test("manual refresh reuses the authorized base, a timeout clears it and shutdow
 
 test("scopes identical IDs per host, revokes absent nodes and removes stale inventory", async () => {
     const fetch = vi.fn().mockResolvedValueOnce(batch([{ ...wire(2), q: "stale" }], 2))
-        .mockResolvedValueOnce(batch([{ ...wire(3), c: null, b: "v1", v: "v2", e: { cid: ["cache","exited",""] } }]))
+        .mockResolvedValueOnce(batch([{ ...wire(3), v: "v2", c: [{...wire(3).c[0], n: "cache", s: "exited"}] }]))
     vi.stubGlobal("fetch", fetch)
     const rows = await readFleet([node(1),node(2),node(3)], signal)
     expect(rows.map(n => n.id)).toEqual([2,3])
@@ -59,15 +59,13 @@ test("scopes identical IDs per host, revokes absent nodes and removes stale inve
     expect(fetch.mock.calls[1][0]).toContain("?after=2")
     expect(fetch.mock.calls[1][1].headers["X-Nezha-Inventory"]).toBe("3:v1")
 })
-test("a bad patch triggers a single full read and a denial never returns cached rows", async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(batch([{ ...wire(1), b: "lost" }]))
-        .mockResolvedValueOnce(batch([wire(2)])).mockResolvedValueOnce(new Response("",{status:403}))
+test("stale or denied replies cannot reuse cached rows", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(batch([{ ...wire(1), c: null, u: true, v: "lost" }]))
+        .mockResolvedValueOnce(new Response("",{status:403}))
     vi.stubGlobal("fetch", fetch)
-    const data = await readFleet([node(1)],signal)
-    expect(data[0].id).toBe(2)
-    expect(fetch.mock.calls[1][1].headers).toEqual({})
-    await expect(readFleet(data, signal)).rejects.toThrow()
-    expect(fetch).toHaveBeenCalledTimes(3)
+    await expect(readFleet([node(1)], signal)).rejects.toThrow()
+    await expect(readFleet([node(1)], signal)).rejects.toThrow()
+    expect(fetch).toHaveBeenCalledTimes(2)
 })
 test("refuses a non-advancing cursor or disabled endpoint", async () => {
     const fetch = vi.fn().mockResolvedValueOnce(batch([wire(1)], 3))

@@ -16,7 +16,7 @@
             "restart": "Restart",
             "delete": "Delete stopped container",
             "policy": "Restart policy",
-            "port": "New host port (loopback only)",
+            "port": "New host port",
             "plan": "Preview change",
             "apply": "Confirm action",
             "warn": "This can interrupt service. Check the target first.",
@@ -38,7 +38,6 @@
             "before": "Current",
             "after": "Proposed",
             "rebuild": "Recreates container",
-            "loopback": "Requires bridge networking and one loopback binding",
             "inPlace": "In place",
             "compose": "Edit Compose YAML",
             "file": "Compose file",
@@ -47,14 +46,14 @@
             "secure": "Editing requires HTTPS or a direct loopback connection.",
             "editYaml": "Edit one file at a time (64 KiB each). Hiding the page or closing the dialog discards the draft.",
             "checkYaml": "Validate and preview",
-            "impact": "Save this file and apply the merged configuration to all replicas of this service ({{replicas}}), including stopped ones. Containers may restart or be recreated, losing writable data. Changes to other services are saved only. No build or image pull.",
+            "impact": "Save this file and apply the merged configuration to this service (target replicas: {{replicas}}). Stopped replicas may start. Containers may be recreated and lose writable data. Changes to other services are saved only. No build or image pull.",
             "applyYaml": "Save and apply",
             "stoppedOnly": "Deletion requires a stopped container",
             "expired": "Preview expired. Preview again.",
             "expires": "Expires in {{seconds}}s",
             "back": "Back",
             "applyPort": "Confirm recreation",
-            "interrupt": "Brief outage and new container ID. Binding address, container port and protocol stay unchanged.",
+            "interrupt": "Recreation interrupts service, changes the ID and can discard writable data. The selected port changes on all listed addresses. Target port and protocol stay unchanged.",
             "recheck": "Only the last preview per server remains valid. Confirmation rechecks the target.",
             "needAdmin": "Administrator access required",
             "disabled": "This node reports read-only access.",
@@ -62,8 +61,8 @@
             "more": "Full details and recent changes",
             "manage": "Manage",
             "access": "Access",
-            "network": "Host and shared container networks are read-only.",
-            "health": "Configuration changes require a passing health check."
+            "health": "Configuration changes require a passing health check.",
+            "noPort": "Requires a running bridge container with a distinct host port"
         },
         "scope": "Monitor",
         "allTargets": "All containers on this server, including future ones",
@@ -152,7 +151,7 @@
             "unhealthy": "Only explicit unhealthy results count. No check means unknown.",
             "restart": "Count observed exits followed by starts, excluding identified manual stops.",
             "missing": "Only previously observed matches count. Same-name replacements have a grace period.",
-            "engine": "Requires a live agent and an unavailable engine socket. Permission and proxy errors do not count."
+            "engine": "Requires a live agent and an unavailable engine socket. Permission errors do not count."
         }
     }
 }

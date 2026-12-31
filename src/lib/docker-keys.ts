@@ -1,5 +1,5 @@
-// Only the compact inventory endpoint is consumed. Dynamic edit keys are IDs.
-const fields = { i:"id", n:"name", m:"manage", t:"server_time", b:"base", e:"edits", r:"removed", k:"keep", v:"version", u:"unchanged", p:"polling", q:"status", a:"updated_at", c:"containers", h:"changes" }
+// Only the compact inventory endpoint is consumed.
+const fields = { i:"id", n:"name", m:"manage", t:"server_time", v:"version", u:"unchanged", p:"polling", q:"status", a:"updated_at", c:"containers", h:"changes" }
 const container = { i:"id", n:"name", o:"compose", g:"image", s:"state", h:"health", t:"started", c:"created", m:"network_mode", p:"ports" }
 const port = { a:"IP", u:"PublicPort", d:"PrivatePort", y:"Type" }
 const change = { i:"id", n:"name", k:"kind", a:"at" }

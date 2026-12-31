@@ -45,7 +45,8 @@ test("management requires a positive capability and edits degrade independently 
     const edit = (key: string) => screen.getByRole("button", {name: new RegExp(key)})
     for (const network_mode of ["host", "container:other"]) {
         show({ network_mode })
-        expect(screen.queryByRole("button")).toBeNull()
+        expect(button("restart").hasAttribute("disabled")).toBe(false)
+        expect(edit("Docker.bindings").hasAttribute("disabled")).toBe(true)
     }
     show({ health: "starting" })
     expect(button("restart").hasAttribute("disabled")).toBe(false)
@@ -55,7 +56,7 @@ test("management requires a positive capability and edits degrade independently 
     expect(edit("Docker.op.policy").hasAttribute("disabled")).toBe(false)
     show({ health: "healthy" })
     expect(edit("Docker.bindings").hasAttribute("disabled")).toBe(false)
-    show({ ports: [...ports, ...ports] })
+    show({ ports: [...ports, { ...ports[0], Type: "udp" }] })
     expect(edit("Docker.bindings").hasAttribute("disabled")).toBe(true)
     vi.stubGlobal("location", { protocol: "http:", hostname: "remote.invalid" })
     show({ compose: true })
@@ -89,6 +90,22 @@ test.each([
     expect(screen.getByRole("textbox").hasAttribute("readonly")).toBe(false)
     expect(screen.queryByRole("combobox")).toBeNull()
     expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+test("selects one host port and previews all matching addresses", async () => {
+    const first = { IP: "0.0.0.0", PublicPort: 8080, PrivatePort: 80, Type: "tcp" }
+    const other = { ...first, PublicPort: 8443, PrivatePort: 443 }
+    const sample = { ...row, compose: false, network_mode: "bridge", ports: [first, other, { ...other, IP: "::" }] }
+    render(<Controls host={host} row={sample}>info</Controls>)
+    fireEvent.click(screen.getByRole("button", {name: /Docker.bindings/}))
+    expect(screen.getAllByRole("option")).toHaveLength(2)
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "8443" } })
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "9443" } })
+    fetcher.mockResolvedValueOnce({ ...preview, before: "8443", after: "9443" }).mockResolvedValueOnce({ code: "done" })
+    await click("plan")
+    expect(screen.getByText("0.0.0.0:9443, [::]:9443 → 443/tcp")).toBeTruthy()
+    await click("applyPort")
+    expect(fetcher.mock.calls[1][2]).toMatchObject({ action: "port", old: 8443, value: "9443", token: preview.token })
 })
 
 test("Compose reads files by index, protects unsaved edits and applies only the validated draft", async () => {
