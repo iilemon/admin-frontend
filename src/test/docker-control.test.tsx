@@ -49,7 +49,7 @@ test("management requires a positive capability and edits degrade independently 
     }
     show({ health: "starting" })
     expect(button("restart").hasAttribute("disabled")).toBe(false)
-    expect(edit("Docker.op.cpu").hasAttribute("disabled")).toBe(true)
+    expect(edit("Docker.op.policy").hasAttribute("disabled")).toBe(true)
     show({ network_mode: "project_network" })
     expect(edit("Docker.bindings").hasAttribute("disabled")).toBe(true)
     expect(edit("Docker.op.policy").hasAttribute("disabled")).toBe(false)

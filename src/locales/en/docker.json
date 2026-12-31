@@ -16,8 +16,6 @@
             "restart": "Restart",
             "delete": "Delete stopped container",
             "policy": "Restart policy",
-            "cpu": "CPU limit (millicores)",
-            "memory": "Memory limit (MiB)",
             "port": "New host port (loopback only)",
             "plan": "Preview change",
             "apply": "Confirm action",

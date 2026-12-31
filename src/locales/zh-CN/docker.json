@@ -16,8 +16,6 @@
             "restart": "重启",
             "delete": "删除已停止容器",
             "policy": "重启策略",
-            "cpu": "CPU 上限（毫核）",
-            "memory": "内存上限（MiB）",
             "port": "新宿主机端口（仅回环）",
             "plan": "预览变更",
             "apply": "确认执行",

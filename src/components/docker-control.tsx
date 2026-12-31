@@ -1,4 +1,4 @@
-import { ArrowRightLeft, ChevronRight, Cpu, MemoryStick, Play, Repeat2, RotateCcw, Square, Trash2 } from "lucide-react"
+import { ArrowRightLeft, ChevronRight, Play, Repeat2, RotateCcw, Square, Trash2 } from "lucide-react"
 import { invalidateDockerViews, watchDockerViews } from "@/lib/docker-keys"
 import { FetcherMethod, fetcher } from "@/api/api"
 import { dockerRequest } from "@/lib/docker-inventory"
@@ -44,12 +44,8 @@ const composeReasons = new Set([
     "compose_labels", "compose_path", "compose_mismatch",
     "compose_yaml", "compose_cli", "compose_unsafe",
 ])
-const edits = [
-    { key: "port", icon: ArrowRightLeft, min: 1024, max: 65535 },
-    { key: "policy", icon: Repeat2 },
-    { key: "cpu", icon: Cpu, min: 10, max: 64000 },
-    { key: "memory", icon: MemoryStick, min: 64, max: 1048576 },
-]
+const edits = { port: ArrowRightLeft, policy: Repeat2 }
+const minPort = 1024, maxPort = 65535
 
 type Target = { host: NodeView; row: Container }
 type Receipt = { seq: number; node: number; target: string; action: string; code: string }
@@ -133,12 +129,12 @@ export function Controls({ host, row, children, register }: Target & { children:
     const pending = useRef<AbortController | null>(null)
     const preview = reply?.code === "preview"
     const compose = action === "compose"
-    const edit = edits.find(e => e.key === action)
     const port = action === "port"
+    const edit = port || action === "policy"
     const deleting = action === "delete"
-    const valid = compose ? source?.yaml && bytes(source.yaml) <= 65536 : !edit || !editBlocked && (action === "policy" ? !!value :
-        /^\d+$/.test(value) && Number(value) >= edit.min! && Number(value) <= edit.max! &&
-        (!port || (!!binding && Number(value) !== binding.PublicPort)))
+    const valid = compose ? source?.yaml && bytes(source.yaml) <= 65536 : !edit || !editBlocked && (port
+        ? binding && /^\d+$/.test(value) && Number(value) >= minPort && Number(value) <= maxPort && Number(value) !== binding.PublicPort
+        : !!value)
 
     function finish(code: string) {
         setSource(undefined)
@@ -264,14 +260,14 @@ export function Controls({ host, row, children, register }: Target & { children:
                 <Button variant="outline" disabled={!secureOrigin()} onClick={() => send("compose")}>{label("compose")}</Button>
                 <p className="mt-2 text-xs text-muted-foreground">{label(secureOrigin() ? "secrets" : "secure")}</p>
             </> : <div className="divide-y rounded-lg border">
-                {edits.map(({key, icon: Icon, min, max}) => <button key={key}
+                {Object.entries(edits).map(([key, Icon]) => <button key={key}
                     className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted disabled:cursor-not-allowed disabled:text-muted-foreground"
                     disabled={editBlocked || (key === "port" && !binding)} onClick={() => choose(key)}>
                     <Icon className="size-4 shrink-0 text-muted-foreground" />
                     {key === "port" ? t("Docker.bindings") : label(key)}
                     <span className="ml-auto text-right text-xs text-muted-foreground">
-                        {key === "port" ? (binding ? <span className="rounded bg-amber-100 px-1.5 py-1 text-amber-900">{label("rebuild")}</span> : label("loopback"))
-                            : min ? min + "–" + max : label("inPlace")}
+                        {key === "policy" ? label("inPlace") : binding
+                            ? <span className="rounded bg-amber-100 px-1.5 py-1 text-amber-900">{label("rebuild")}</span> : label("loopback")}
                     </span>
                     <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </button>)}
@@ -318,8 +314,8 @@ export function Controls({ host, row, children, register }: Target & { children:
                 {action === "policy" ? <select aria-label={label(action)} disabled={busy} className="rounded-md border bg-background p-2"
                     value={value} onChange={e => change(e.target.value)}>
                     {["","no","always","unless-stopped","on-failure"].map(k => <option key={k} value={k}>{k || "—"}</option>)}
-                </select> : <Input autoFocus type="number" aria-label={label(action)} min={edit.min} max={edit.max}
-                    placeholder={edit.min + "–" + edit.max} disabled={busy} value={value} onChange={e => change(e.target.value)} />}
+                </select> : <Input autoFocus type="number" aria-label={label(action)} min={minPort} max={maxPort}
+                    placeholder={minPort + "–" + maxPort} disabled={busy} value={value} onChange={e => change(e.target.value)} />}
             </>}
             <div className="space-y-1 rounded-lg bg-amber-500/10 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
                 {port && <strong className="block">{label("rebuild")}</strong>}
