@@ -80,6 +80,17 @@ test.each([
 
 const source = { code: "source", compose: true, revision: "a".repeat(64), yaml: "# comment\r\nservices: {}\r\n" }
 const click = (key: string) => act(async () => { fireEvent.click(button(key)) })
+test.each([
+    { state: "exited" }, { state: "paused", network_mode: "host" }, { state: "running", health: "unhealthy" },
+])("Compose source remains readable without deployment ($state)", async change => {
+    fetcher.mockResolvedValueOnce(source)
+    render(<Controls host={host} row={{...row, ...change, compose: true}}>info</Controls>)
+    await click("viewYaml")
+    expect(screen.getByRole("textbox").hasAttribute("readonly")).toBe(true)
+    expect(screen.queryByText("Docker.op.checkYaml")).toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
 test("Compose only reads on demand and applies the exact validated draft", async () => {
     fetcher.mockResolvedValueOnce(source).mockResolvedValueOnce({ ...preview, compose: true }).mockResolvedValueOnce({ code: "done" })
     render(<Controls host={host} row={{...row, compose:true}}>info</Controls>)

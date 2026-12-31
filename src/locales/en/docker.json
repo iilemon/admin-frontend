@@ -44,6 +44,8 @@
             "loopback": "Requires bridge networking and one loopback binding",
             "inPlace": "In place",
             "compose": "Edit Compose YAML",
+            "viewYaml": "View Compose YAML",
+            "needsRunning": "Applying changes requires a running service with no pending or failing health check.",
             "secrets": "The original file may contain secrets. Open it only in a private setting.",
             "secure": "Editing requires HTTPS or a direct loopback connection.",
             "editYaml": "Change only the selected service (64 KiB file limit). Hiding the page or closing the dialog discards the draft.",

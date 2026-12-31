@@ -96,6 +96,10 @@ function outcome(code: string) {
 function readOnlyReason({ host, row }: Target, role?: number) {
     if (role !== 0) return "needAdmin"
     if (host.manage !== true || host.status !== "ready") return "disabled"
+    if (!row.compose) return lifecycleReason(row)
+}
+
+function lifecycleReason(row: Container) {
     if (!["running", "exited"].includes(row.state)) return "wrongState"
     if (row.network_mode === "host" || row.network_mode?.startsWith("container:")) return "network"
 }
@@ -112,6 +116,8 @@ export function Controls({ host, row, children, register }: Target & { children:
     const health = currentHealth(row)
     const editBlocked = !!health && health !== "healthy"
     const running = row.state === "running"
+    const lifecycle = !lifecycleReason(row)
+    const viewOnly = row.compose && (!running || editBlocked)
     const bindings = Array.isArray(row.ports) ? row.ports.filter(p => p.PublicPort) : []
     const bridge = ["bridge", "default"].includes(row.network_mode ?? "")
     const binding = running && bridge && bindings.length === 1 && ["127.0.0.1", "::1"].includes(bindings[0].IP ?? "")
@@ -216,7 +222,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             if (seq !== request.current || document.hidden) return
             if (preview || result.code !== "preview") {
                 if (!preview && code === "refused" && composeReasons.has(result.reason ?? "")) {
-                    if (result.reason !== "compose_yaml") setSource(undefined)
+                    if (result.reason !== "compose_yaml" && result.reason !== "compose_cli") setSource(undefined)
                     return show({ code, reason: result.reason })
                 }
                 return finish(code)
@@ -237,7 +243,7 @@ export function Controls({ host, row, children, register }: Target & { children:
         {t("Docker.read")} · {label(reason)}
     </p></>
     if (!action) return <>{children}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+        {lifecycle && <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
             <strong>{label("actions")}</strong>
             <div className="flex gap-2">
                 {running && <Button variant="outline" size="sm" onClick={() => send("restart")}><RotateCcw />{label("restart")}</Button>}
@@ -245,14 +251,14 @@ export function Controls({ host, row, children, register }: Target & { children:
                     {running ? <Square /> : <Play />}{label(running ? "stop" : "start")}
                 </Button>
             </div>
-        </div>
+        </div>}
         {typeof row.compose === "boolean" && <section className="min-w-0 text-sm">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                 <strong>{label("edit")}</strong>
-                {editBlocked && <small className="text-muted-foreground">{label("health")}</small>}
+                {!row.compose && editBlocked && <small className="text-muted-foreground">{label("health")}</small>}
             </div>
             {row.compose ? <>
-                <Button variant="outline" disabled={editBlocked || !secureOrigin()} onClick={() => send("compose")}>{label("compose")}</Button>
+                <Button variant="outline" disabled={!secureOrigin()} onClick={() => send("compose")}>{label(viewOnly ? "viewYaml" : "compose")}</Button>
                 <p className="mt-2 text-xs text-muted-foreground">{label(secureOrigin() ? "secrets" : "secure")}</p>
             </> : <div className="divide-y rounded-lg border">
                 {edits.map(({key, icon: Icon, min, max}) => <button key={key}
@@ -268,10 +274,10 @@ export function Controls({ host, row, children, register }: Target & { children:
                 </button>)}
             </div>}
         </section>}
-        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        {lifecycle && <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
             {label("stoppedOnly")}
             <Button variant="outline" size="sm" disabled={running} onClick={() => send("delete")}><Trash2 />{label("delete")}</Button>
-        </div>
+        </div>}
     </>
     const format = (v?: string) => port && binding
         ? (binding.IP === "::1" ? "[::1]" : binding.IP) + ":" + v + " → " + binding.PrivatePort + "/" + binding.Type
@@ -279,7 +285,7 @@ export function Controls({ host, row, children, register }: Target & { children:
     const warning = deleting ? "loss" : port ? "interrupt" : "warn"
     return <section className="grid min-w-0 gap-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-semibold">{label(action)}</h3>
+            <h3 className="font-semibold">{label(compose && viewOnly ? "viewYaml" : action)}</h3>
             {preview && !busy && <span className="rounded bg-amber-100 px-2 py-1 text-xs tabular-nums text-amber-900">
                 {t("Docker.op.expires", { seconds })}
             </span>}
@@ -287,7 +293,7 @@ export function Controls({ host, row, children, register }: Target & { children:
         {reply && !preview ? <p role="status">{label(reply.reason || reply.code)}</p> : <>
             {compose ? !preview && source && <Textarea aria-label="Compose YAML" wrap="off" autoComplete="off" autoCorrect="off"
                 spellCheck={false} autoCapitalize="off" translate="no" className="h-[36dvh] min-w-0 font-mono text-sm"
-                disabled={busy} value={source.yaml} onChange={e => {
+                readOnly={viewOnly} disabled={busy} value={source.yaml} onChange={e => {
                     const text = e.target.value
                     setSource({ ...source, yaml: crlf.current ? text.replace(/\n/g, "\r\n") : text })
                 }} /> : preview ? <dl className="divide-y rounded-lg border">
@@ -307,7 +313,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             </>}
             <div className="space-y-1 rounded-lg bg-amber-500/10 p-3 text-xs leading-5 text-amber-900 dark:text-amber-200">
                 {port && <strong className="block">{label("rebuild")}</strong>}
-                {label(compose ? preview ? "impact" : "editYaml" : warning)}
+                {label(compose ? viewOnly ? "needsRunning" : preview ? "impact" : "editYaml" : warning)}
             </div>
             {preview && deleting && <Input aria-label={label("loss")} placeholder={row.name} value={confirm} disabled={busy}
                 onChange={e => type(e.target.value)} autoComplete="off" />}
@@ -316,7 +322,7 @@ export function Controls({ host, row, children, register }: Target & { children:
         <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
             {busy && <span role="status" className="mr-auto">{t("Loading")}</span>}
             <Button variant="outline" disabled={busy} onClick={() => (preview && edit) || (source && reply) ? show(undefined) : reset()}>{label("back")}</Button>
-            {(!reply || preview) && (!compose || source) && <Button variant={deleting ? "destructive" : "default"}
+            {(!reply || preview) && (!compose || source && !viewOnly) && <Button variant={deleting ? "destructive" : "default"}
                 disabled={busy || !valid || (preview && deleting && confirm !== row.name)} onClick={() => send(action)}>
                 {label(compose ? preview ? "applyYaml" : "checkYaml" : preview ? (port ? "applyPort" : "apply") : "plan")}
             </Button>}

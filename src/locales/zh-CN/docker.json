@@ -44,6 +44,8 @@
             "loopback": "需桥接网络且只有一个回环绑定",
             "inPlace": "原位更新",
             "compose": "编辑 Compose YAML",
+            "viewYaml": "查看 Compose YAML",
+            "needsRunning": "服务运行且已通过配置的健康检查后才能应用更改。",
             "secrets": "原文件可能包含密钥，请在私密环境下打开。",
             "secure": "编辑需要 HTTPS 或直接回环连接。",
             "editYaml": "仅可修改所选服务，文件上限 64 KiB。隐藏页面或关闭窗口将丢弃草稿。",
