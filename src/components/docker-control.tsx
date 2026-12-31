@@ -30,7 +30,11 @@ export function Visibility() {
     </label>
 }
 
-type Reply = { code: string; token?: string; before?: string; after?: string; compose?: boolean }
+type Reply = { code: string; reason?: string; token?: string; before?: string; after?: string; compose?: boolean }
+const composeReasons = new Set([
+    "compose_labels", "compose_multiple", "compose_path", "compose_mismatch",
+    "compose_yaml", "compose_variable", "compose_unsafe",
+])
 const edits = [
     { key: "port", icon: ArrowRightLeft, min: 1024, max: 65535 },
     { key: "policy", icon: Repeat2 },
@@ -169,7 +173,9 @@ export function Controls({ host, row, children, register }: Target & { children:
             const code = outcome(result.code)
             report?.(code)
             if (seq !== request.current || document.hidden) return
-            if (preview || result.code !== "preview") return show({ code })
+            if (preview || result.code !== "preview") {
+                return show({ code, reason: !preview && code === "refused" && composeReasons.has(result.reason ?? "") ? result.reason : undefined })
+            }
             if (!result.token || deadline <= Date.now()) return show({ code: "expired" })
             until.current = deadline
             tick(Math.ceil((deadline - Date.now()) / 1000))
@@ -230,7 +236,7 @@ export function Controls({ host, row, children, register }: Target & { children:
                 {t("Docker.op.expires", { seconds })}
             </span>}
         </div>
-        {reply && !preview ? <p role="status">{label(reply.code)}</p> : <>
+        {reply && !preview ? <p role="status">{label(reply.reason || reply.code)}</p> : <>
             {preview ? <dl className="divide-y rounded-lg border">
                 {[["before",reply.before],["after",reply.after]].map(([key, val], i) =>
                     <div key={key} className={"grid grid-cols-[28%_1fr] gap-2 p-3 " + (i ? "bg-emerald-500/10" : "")}>

@@ -15,7 +15,15 @@ vi.mock("@/components/ui/select", () => ({
     SelectItem: "option", SelectContent: ({ children }: { children: ReactNode }) => <>{children}</>,
     SelectTrigger: () => null, SelectValue: () => null,
 }))
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); create.mockReset() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); create.mockReset() })
+
+const select = (i: number, value: string) => fireEvent.change(screen.getAllByRole("combobox")[i], { target: { value } })
+function openPicker(fetch: unknown) {
+    vi.stubGlobal("fetch", fetch)
+    render(<DockerAlert mutate={vi.fn()} />)
+    fireEvent.click(screen.getByText("Docker.alert"))
+    select(0, "7")
+}
 
 test("switching hosts cancels a pending picker and denial discards options", async () => {
     let release!: (v: Response) => void
@@ -24,11 +32,7 @@ test("switching hosts cancels a pending picker and denial discards options", asy
     }}))
     const fetch = vi.fn().mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
         .mockResolvedValueOnce(page("new-target")).mockResolvedValueOnce(new Response("", {status: 403}))
-    vi.stubGlobal("fetch", fetch)
-    render(<DockerAlert mutate={vi.fn()} />)
-    fireEvent.click(screen.getByText("Docker.alert"))
-    const select = (i: number, value: string) => fireEvent.change(screen.getAllByRole("combobox")[i], {target: {value}})
-    select(0, "7")
+    openPicker(fetch)
     select(3, "one")
     select(0, "8")
     expect(fetch.mock.calls[0][1].signal.aborted).toBe(true)
@@ -47,11 +51,7 @@ test.each(["all", "long", "short"])("server-wide or exact name selection (%s)", 
     } : {
         status: "ready", containers: [{ name: "api", image: "api:1", id: "temporary" }, { name: "db", image: "db:2" }],
     } })))
-    vi.stubGlobal("fetch", fetch)
-    render(<DockerAlert mutate={vi.fn()} />)
-    fireEvent.click(screen.getByText("Docker.alert"))
-    const select = (i: number, value: string) => fireEvent.change(screen.getAllByRole("combobox")[i], { target: { value } })
-    select(0,"7")
+    openPicker(fetch)
     select(1,"1")
     fireEvent.change(document.querySelector("input[name=name]")!, { target: { value: "Test" } })
     expect(fetch).not.toHaveBeenCalled()
@@ -59,17 +59,13 @@ test.each(["all", "long", "short"])("server-wide or exact name selection (%s)", 
         select(3, "one")
         await screen.findByText("api · api:1")
         const hidden = vi.spyOn(document, "hidden", "get")
-        try {
-            hidden.mockReturnValue(true)
-            fireEvent(document, new Event("visibilitychange"))
-            expect(screen.queryByText("api · api:1")).toBeNull()
-            hidden.mockReturnValue(false)
-            fireEvent(document, new Event("visibilitychange"))
-            await screen.findByText("api · api:1")
-            expect(fetch).toHaveBeenCalledTimes(2)
-        } finally {
-            hidden.mockRestore()
-        }
+        hidden.mockReturnValue(true)
+        fireEvent(document, new Event("visibilitychange"))
+        expect(screen.queryByText("api · api:1")).toBeNull()
+        hidden.mockReturnValue(false)
+        fireEvent(document, new Event("visibilitychange"))
+        await screen.findByText("api · api:1")
+        expect(fetch).toHaveBeenCalledTimes(2)
         expect(fetch.mock.calls[0]).toContain("/api/v1/server/7/containers?keys=1")
         fireEvent.change(screen.getByLabelText("Docker.containerFilter"), { target: { value: "AP" } })
         expect(screen.queryByText("db · db:2")).toBeNull()

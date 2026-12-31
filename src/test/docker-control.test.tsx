@@ -23,6 +23,7 @@ const button = (key: string) => screen.getByRole("button", { name: "Docker.op." 
 afterEach(() => {
     cleanup()
     vi.useRealTimers()
+    vi.restoreAllMocks()
     fetcher.mockReset()
 })
 
@@ -34,10 +35,10 @@ test("management requires a positive capability and edits degrade independently 
     const show = (change: Partial<typeof sample> & {health?: string}) =>
         view.rerender(<Controls host={host} row={{...sample, ...change}}>info</Controls>)
     const edit = (key: string) => screen.getByRole("button", {name: new RegExp(key)})
-    show({ network_mode: "host" })
-    expect(screen.queryByRole("button")).toBeNull()
-    show({ network_mode: "container:other" })
-    expect(screen.queryByRole("button")).toBeNull()
+    for (const network_mode of ["host", "container:other"]) {
+        show({ network_mode })
+        expect(screen.queryByRole("button")).toBeNull()
+    }
     show({ health: "starting" })
     expect(button("restart").hasAttribute("disabled")).toBe(false)
     expect(edit("Docker.op.cpu").hasAttribute("disabled")).toBe(true)
@@ -51,13 +52,16 @@ test("management requires a positive capability and edits degrade independently 
     expect(fetcher).not.toHaveBeenCalled()
 })
 
-test("a refused Compose edit never enables confirmation or disables other actions", async () => {
-    fetcher.mockResolvedValueOnce({ code: "refused" })
+test.each([
+    [undefined, "refused"], ["compose_multiple", "compose_multiple"], ["compose_path", "compose_path"],
+    ["compose_path: /private/file.yml", "refused"],
+])("refused edit (%s) explains the result without enabling confirmation", async (reason, expected) => {
+    fetcher.mockResolvedValueOnce({ code: "refused", reason, token: preview.token })
     render(<Controls host={host} row={{...row, compose:true}}>info</Controls>)
     fireEvent.click(screen.getByRole("button", {name: /Docker.op.policy/}))
     fireEvent.change(screen.getByRole("combobox"), {target: {value: "always"}})
     await act(async () => { fireEvent.click(button("plan")) })
-    expect(screen.getByRole("status").textContent).toContain("refused")
+    expect(screen.getByRole("status").textContent).toBe("Docker.op." + expected)
     expect(screen.queryByText("Docker.op.apply")).toBeNull()
     fireEvent.click(button("back"))
     expect(button("stop").hasAttribute("disabled")).toBe(false)
@@ -111,21 +115,17 @@ test.each([
     if (event === "hidden") fleet.nodes = []
     else fleet.nodes = [{ ...current, version: "v2", manage: event !== "revoked", containers: event === "removed" ? [] : [row] }]
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(event === "hidden")
-    try {
-        if (event === "hidden") fireEvent(document, new Event("visibilitychange"))
+    if (event === "hidden") fireEvent(document, new Event("visibilitychange"))
+    view.rerender(<Containers />)
+    await act(async () => { deliver({ code }) })
+    if (event === "hidden" || event === "revoked") {
+        expect(screen.queryByText(/Docker\.op\.done/)).toBeNull()
+        hidden.mockReturnValue(false)
+        fleet.nodes = [current]
+        fireEvent(document, new Event("visibilitychange"))
         view.rerender(<Containers />)
-        await act(async () => { deliver({ code }) })
-        if (event === "hidden" || event === "revoked") {
-            expect(screen.queryByText(/Docker\.op\.done/)).toBeNull()
-            hidden.mockReturnValue(false)
-            fleet.nodes = [current]
-            fireEvent(document, new Event("visibilitychange"))
-            view.rerender(<Containers />)
-        }
-        if (expected) expect(screen.getAllByText(new RegExp("Docker.op." + expected)).length).toBeGreaterThan(0)
-        else expect(screen.queryByText(/Docker\.op\.done/)).toBeNull()
-        expect(fetcher).toHaveBeenCalledTimes(2)
-    } finally {
-        hidden.mockRestore()
     }
+    if (expected) expect(screen.getAllByText(new RegExp("Docker.op." + expected)).length).toBeGreaterThan(0)
+    else expect(screen.queryByText(/Docker\.op\.done/)).toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(2)
 })
