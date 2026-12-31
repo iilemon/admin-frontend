@@ -14,7 +14,6 @@ import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 type Entry = { host: NodeView; row: Container }
-type Change = NonNullable<NodeView["changes"]>[number]
 const keyOf = ({ host, row }: Entry) => host.id + "/" + row.id
 const timestamp = (value: number) => value ? new Date(value * 1000).toLocaleString() : "—"
 const nodeLabel = { ready: "ready", offline: "offNode", error: "errNode", stale: "staleNode", pending: "pendingNode", unavailable: "noNode", disabled: "noNode" }
@@ -52,7 +51,6 @@ function origin(row: Container) {
 function Details({ entry, close, register }: { entry: Entry; close: () => void; register: RegisterConfirmation }) {
     const { t } = useTranslation()
     const { row, host } = entry
-    const changes = host.changes?.filter(c => c.id === row.id) ?? []
     const health = currentHealth(row)
     return <Dialog open onOpenChange={open => { if (!open) close() }}>
         <DialogContent className="max-h-[94dvh] max-w-[650px] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-t-2xl px-4 py-5 max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 sm:px-6">
@@ -83,11 +81,6 @@ function Details({ entry, close, register }: { entry: Entry; close: () => void; 
                     <summary className="cursor-pointer text-muted-foreground">{t("Docker.op.more")}</summary>
                     <p className="break-all font-mono">{t("Docker.cid")} · {row.id}</p>
                     <p>{t("Docker.ago")} · {timestamp(host.updated_at)}</p>
-                    <h3 className="font-semibold">{t("Docker.recent")}</h3>
-                    {!changes.length && <p className="text-sm text-muted-foreground">{t("Docker.noHistory")}</p>}
-                    {changes.map((event, i) => <div key={i} className="flex justify-between gap-2 text-sm">
-                        <span>{t("Docker." + event.kind)}</span><span className="text-muted-foreground">{timestamp(event.at)}</span>
-                    </div>)}
                 </details>
             </Controls>
         </DialogContent>
@@ -138,18 +131,6 @@ function HostRow({ host }: { host: NodeView }) {
     </div>
 }
 
-function ChangeRow({ host, event }: { host: NodeView; event: Change }) {
-    const { t } = useTranslation()
-    return <div className="flex items-center gap-3 border-b px-4 py-3 last:border-0">
-        <span className="rounded bg-muted px-2 py-1 text-xs">{t("Docker." + event.kind)}</span>
-        <div className="min-w-0 flex-1">
-            <div className="truncate font-medium">{event.name}</div>
-            <div className="truncate text-xs text-muted-foreground">{host.name} · #{host.id} · {event.id.slice(0,12)}</div>
-        </div>
-        <span className="max-w-[40%] text-right text-xs text-muted-foreground">{timestamp(event.at)}</span>
-    </div>
-}
-
 export default function Containers({ server = "*" }: { server?: string }) {
     const { t } = useTranslation()
     const { nodes, busy, updated, refresh } = useDockerFleet()
@@ -169,9 +150,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
         (node === "*" || String(host.id) === node) &&
         (state === "*" || row.state === state || (state === "issues" && attention(row)) || currentHealth(row) === state) &&
         [row.name, row.image].some(v => v.toLowerCase().includes(query)))
-    const events = tab === "recent" ? hosts.flatMap(host => (host.changes ?? []).map(event => ({ host, event })))
-        .sort((a,b) => b.event.at - a.event.at) : []
-    const count = tab === "list" ? filtered.length : tab === "recent" ? events.length : hosts.length
+    const count = tab === "list" ? filtered.length : hosts.length
     const pageCount = Math.max(1, Math.ceil(count / 15))
     const index = Math.min(page, pageCount - 1)
     const offset = index * 15
@@ -188,7 +167,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
     const changeTab = (v: string) => { setTab(v); setPage(0) }
     const clear = () => { setNode("*"); setState("*"); setSearch(""); setPage(0) }
     const label = (key: string) => t("Docker." + key)
-    const message = !hosts.length ? "nodata" : tab === "recent" ? "noChanges"
+    const message = !hosts.length ? "nodata"
         : !hosts.some(h => h.status === "ready") ? "noCurrent" : !hosts.some(h => h.containers?.length) ? "empty" : "noMatch"
     return <main className="mx-auto px-3 pt-6">
         <Visibility />
@@ -221,7 +200,7 @@ export default function Containers({ server = "*" }: { server?: string }) {
             </div>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
                 <div className="inline-flex gap-0.5 rounded-lg bg-muted p-1">
-                    {["list","recent","hosts"].map(key =>
+                    {["list","hosts"].map(key =>
                         <Button key={key} aria-pressed={key === tab} size="sm" variant="ghost"
                             className={cn("h-8 px-2.5 text-xs sm:text-sm",tab === key ? "bg-background shadow-sm hover:bg-background" : "text-muted-foreground")}
                             onClick={() => changeTab(key)}>{label(key)}
@@ -256,7 +235,6 @@ export default function Containers({ server = "*" }: { server?: string }) {
                         <InventoryRow key={keyOf(e)} entry={e} open={() => setSelected(keyOf(e))} />)}</TableBody>
                 </Table>}
                 {tab === "hosts" && hosts.slice(offset,offset+15).map(h => <HostRow host={h} key={h.id} />)}
-                {tab === "recent" && events.slice(offset,offset+15).map((v,i) => <ChangeRow key={i} {...v} />)}
                 {!count && <div role="status" className="flex flex-col items-center gap-2 py-10 text-muted-foreground">
                     {label(message)}
                     {(node !== "*" || search || state !== "*") && <Button variant="link" onClick={clear}>{label("reset")}</Button>}

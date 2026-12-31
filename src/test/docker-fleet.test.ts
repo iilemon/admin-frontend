@@ -4,11 +4,11 @@ import { afterEach, expect, test, vi } from "vitest"
 
 const signal = new AbortController().signal
 const node = (id: number): NodeView => ({
-    name: "edge", id, version: "v1", status: "ready", updated_at: 100, changes: null,
+    name: "edge", id, version: "v1", status: "ready", updated_at: 100,
     containers: [{ name: "web", id: "cid", image: "nginx", state: "running" }],
 })
 const wire = (id: number) => ({
-    n: "edge", i: id, v: "v1", q: "ready", a: 100, h: null,
+    n: "edge", i: id, v: "v1", q: "ready", a: 100,
     c: [{ n: "web", i: "cid", g: "nginx", s: "running" }],
 })
 const batch = (nodes: unknown[], next?: number) => new Response(JSON.stringify({ success: true, data: { z: nodes, x: next } }))

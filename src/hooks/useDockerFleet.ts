@@ -23,7 +23,7 @@ export async function readFleet(previous: NodeView[], signal: AbortSignal): Prom
     do {
         const hints = previous.filter(n => n.id > after && n.version).slice(0, 32)
             .map(n => n.id + ":" + n.version).join(",")
-        const path = "/api/v1/docker/containers?" + (after ? "after=" + after + "&" : "") + "keys=1"
+        const path = "/api/v1/docker/containers" + (after ? "?after=" + after : "")
         const data = inventory(await dockerRequest<Batch>(path, signal, hints ? { "X-Nezha-Inventory": hints } : {}))
         if (data.disabled || !Array.isArray(data.nodes) || data.nodes.length > 32) throw new Error("unavailable")
         for (const n of data.nodes) {

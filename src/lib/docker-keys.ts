@@ -1,8 +1,7 @@
 // Only the compact inventory endpoint is consumed.
-const fields = { i:"id", n:"name", m:"manage", t:"server_time", v:"version", u:"unchanged", p:"polling", q:"status", a:"updated_at", c:"containers", h:"changes" }
+const fields = { i:"id", n:"name", m:"manage", t:"server_time", v:"version", u:"unchanged", p:"polling", q:"status", a:"updated_at", c:"containers" }
 const container = { i:"id", n:"name", o:"compose", g:"image", s:"state", h:"health", t:"started", c:"created", m:"network_mode", p:"ports" }
 const port = { a:"IP", u:"PublicPort", d:"PrivatePort", y:"Type" }
-const change = { i:"id", n:"name", k:"kind", a:"at" }
 
 function expand(raw: unknown, keys: Record<string, string>) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid inventory")
@@ -22,7 +21,6 @@ function page(raw: unknown) {
         if (Array.isArray(row.ports)) row.ports = row.ports.map(p => expand(p, port))
         return row
     })
-    if (Array.isArray(obj.changes)) obj.changes = obj.changes.map(x => expand(x, change))
     return obj
 }
 

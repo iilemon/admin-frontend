@@ -14,7 +14,7 @@ afterEach(cleanup)
 
 test("uses fresh server time with unchanged rows and hides unavailable times", () => {
     const row = { ...networkRow, started: 110 }
-    const prior = { status: "ready" as const, version: "v", updated_at: 1, containers: [row], changes: null }
+    const prior = { status: "ready" as const, version: "v", updated_at: 1, containers: [row] }
     const next = acceptPage(prior, { ...prior, unchanged: true, containers: null, server_time: 310 })
     const view = render(<DockerUptime row={next.containers![0]} now={next.server_time} />)
     expect(screen.getByText(/00:03:20/)).toBeTruthy()
@@ -27,7 +27,7 @@ test("uses fresh server time with unchanged rows and hides unavailable times", (
 
 test("replaces an entire page and rejects duplicate identities", () => {
     const rows = [networkRow, { ...networkRow, id: "other", name: "api" }]
-    const old = { status: "ready" as const, updated_at: 1, containers: rows, changes: null }
+    const old = { status: "ready" as const, updated_at: 1, containers: rows }
     expect(acceptPage(old, { ...old, containers: [] }).containers).toEqual([])
     expect(() => acceptPage(old, { ...old, containers: [networkRow, networkRow] })).toThrow()
     expect(old.containers).toHaveLength(2)
@@ -53,7 +53,7 @@ test("distinguishes shared networks, dual-stack publishing, expose and missing d
 })
 
 test("replaces admin details on a viewer role change", () => {
-    const prior = { status: "ready" as const, version: "v", updated_at: 1, containers: [{ ...networkRow, network_mode: "private" }], changes: null }
+    const prior = { status: "ready" as const, version: "v", updated_at: 1, containers: [{ ...networkRow, network_mode: "private" }] }
     const next = acceptPage(prior, { ...prior, version: "m-v", containers: [{ ...networkRow, network_mode: "custom", ports: [] }] })
     expect(JSON.stringify(next)).not.toContain("private")
     expect(() => acceptPage(prior, { ...next, unchanged: true })).toThrow()

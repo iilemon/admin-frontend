@@ -64,7 +64,7 @@ export function observeDocker<T>(
 
 export function observeInventory(id: number, publish: (page?: Inventory | null) => void) {
     return observeDocker<Inventory>(async signal => {
-        const raw = await dockerRequest<Inventory>("/api/v1/server/" + id + "/containers?keys=1", signal)
+        const raw = await dockerRequest<Inventory>("/api/v1/server/" + id + "/containers", signal)
         return acceptPage(undefined, inventory(raw))
     }, publish, 0).close
 }
@@ -89,25 +89,19 @@ export interface Inventory {
         network_mode?: string
         ports?: "limit" | { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }[]
     }> | null
-    changes: Array<{
-        id: string
-        name: string
-        kind: "added" | "changed" | "rebuilt" | "removed"
-        at: number
-    }> | null
 }
 
 export function acceptPage(prior: Inventory | undefined, next: Inventory): Inventory {
     if (next.status !== "ready") {
-        return { status: next.status, polling: next.polling, updated_at: next.updated_at, containers: null, changes: null }
+        return { status: next.status, polling: next.polling, updated_at: next.updated_at, containers: null }
     }
     if (next.unchanged) {
-        if (!prior?.version || prior.version !== next.version || !prior.containers || next.containers || next.changes)
+        if (!prior?.version || prior.version !== next.version || !prior.containers || next.containers)
             throw new Error("Invalid version")
-        return { ...next, containers: prior.containers, changes: prior.changes }
+        return { ...next, containers: prior.containers }
     }
     const rows = next.containers
-    if (!Array.isArray(rows) || rows.length > 512 || (next.changes?.length ?? 0) > 20 ||
+    if (!Array.isArray(rows) || rows.length > 512 ||
         new Set(rows.map(r => r.id)).size !== rows.length || new Set(rows.map(r => r.name)).size !== rows.length)
         throw new Error("Invalid inventory")
     return next

@@ -73,8 +73,7 @@ export function useControlReceipts(nodes: NodeView[] | null | undefined) {
         if (!allowed(host.id) || document.hidden || items.some(r => !r.code && r.node === host.id) ||
             items.filter(r => !r.code).length >= 8) return
         const receipt = { seq: ++seq.current, node: host.id, target: row.id.slice(0, 12), action, code: "" }
-        // Keep every pending operation and evict the oldest settled result first.
-        setItems(old => [receipt, ...old.filter(r => !r.code), ...old.filter(r => r.code)].slice(0, 8))
+        setItems(old => [receipt, ...old.filter(r => !r.code)])
         return code => setItems(old => old.map(r => r === receipt ? { ...r, code } : r))
     }
     const notices = !document.hidden && items.filter(r => allowed(r.node)).map(r =>
@@ -145,6 +144,8 @@ export function Controls({ host, row, children, register }: Target & { children:
     const port = action === "port"
     const edit = port || action === "policy"
     const deleting = action === "delete"
+    const direct = ["start", "stop", "restart"].includes(action)
+    const executing = preview || direct
     const valid = compose ? source?.yaml && bytes(source.yaml) <= 65536 : !edit || !editBlocked && (port
         ? binding && /^\d+$/.test(value) && Number(value) >= minPort && Number(value) <= maxPort && Number(value) !== binding.port
         : !!value)
@@ -196,24 +197,26 @@ export function Controls({ host, row, children, register }: Target & { children:
         if (busy || reason || (!loading && !valid) || document.hidden || !profile?.id || (yaml && !secureOrigin())) return
         if (loading && source && source.yaml !== source.original && !window.confirm(label("discard"))) return
         if (preview && (!reply.token || until.current <= Date.now())) return finish("expired")
-        const report = preview ? register?.({ host, row }, next) : undefined
-        if (preview && register && !report) return finish("unavailable")
+        const report = executing ? register?.({ host, row }, next) : undefined
+        if (executing && register && !report) return finish("unavailable")
         choose(next)
         setBusy(true)
         const seq = ++request.current
         const deadline = Date.now() + 25000
         const task = new AbortController()
-        pending.current = preview ? null : task
-        const timeout = setTimeout(() => task.abort(), preview ? 50000 : 25000)
+        pending.current = executing ? null : task
+        const timeout = setTimeout(() => task.abort(), executing ? 50000 : 25000)
         try {
             const path = "/api/v1/server/" + host.id + "/containers/control"
             const target = { action: next, id: row.id, name: row.name, token: reply?.token }
             if (preview || loading) setSource(undefined)
+            let payload: object
+            if (direct) payload = { ...target, confirm: row.name }
+            else if (!yaml) payload = { ...target, old: next === "port" ? binding?.port : 0, value, confirm }
+            else if (draft) payload = { ...target, file: draft.file, revision: draft.revision, yaml: draft.yaml }
+            else payload = { ...target, file: file ?? 0 }
             const data = await dockerRequest<Reply & Partial<Source> & { compose?: boolean }>(
-                path, task.signal, yaml ? { "X-Nezha-User": String(profile.id) } : {},
-                !yaml ? { ...target, old: next === "port" ? binding?.port : 0, value, confirm } :
-                    draft ? { ...target, file: draft.file, revision: draft.revision, yaml: draft.yaml } :
-                    { ...target, file: file ?? 0 },
+                path, task.signal, yaml ? { "X-Nezha-User": String(profile.id) } : {}, payload,
             )
             let result: Reply = data
             if (yaml) {
@@ -233,7 +236,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             const code = outcome(result.code)
             report?.(code)
             if (seq !== request.current || document.hidden) return
-            if (preview || result.code !== "preview") {
+            if (executing || result.code !== "preview") {
                 if (!preview && code === "refused" && composeReasons.has(result.reason ?? "")) {
                     if (result.reason !== "compose_yaml" && result.reason !== "compose_cli") setSource(undefined)
                     return show({ code, reason: result.reason })
@@ -246,7 +249,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             show(result)
         } catch {
             report?.("uncertain")
-            if (seq === request.current) finish(preview ? "uncertain" : "unavailable")
+            if (seq === request.current) finish(executing ? "uncertain" : "unavailable")
         } finally {
             clearTimeout(timeout)
             if (seq === request.current) { setBusy(false); type("") }
@@ -259,8 +262,8 @@ export function Controls({ host, row, children, register }: Target & { children:
         {lifecycle && <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
             <strong>{label("actions")}</strong>
             <div className="flex gap-2">
-                {running && <Button variant="outline" size="sm" onClick={() => send("restart")}><RotateCcw />{label("restart")}</Button>}
-                <Button variant="outline" size="sm" onClick={() => send(running ? "stop" : "start")}>
+                {running && <Button variant="outline" size="sm" onClick={() => choose("restart")}><RotateCcw />{label("restart")}</Button>}
+                <Button variant="outline" size="sm" onClick={() => choose(running ? "stop" : "start")}>
                     {running ? <Square /> : <Play />}{label(running ? "stop" : "start")}
                 </Button>
             </div>
@@ -294,6 +297,8 @@ export function Controls({ host, row, children, register }: Target & { children:
     </>
     const format = (v?: string, item = binding) => port && item
         ? item.addresses.map(address => address + ":" + v).join(", ") + " → " + item.target : v || "—"
+    const submit = compose ? (preview ? "applyYaml" : "checkYaml")
+        : executing ? (port ? "applyPort" : "apply") : "plan"
     const warning = deleting ? "loss" : port ? "interrupt" : "warn"
     return <section className="grid min-w-0 gap-4 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -344,7 +349,7 @@ export function Controls({ host, row, children, register }: Target & { children:
             <Button variant="outline" disabled={busy} onClick={() => (preview && edit) || (source && reply) ? show(undefined) : reset()}>{label("back")}</Button>
             {(!reply || preview) && (!compose || source) && <Button variant={deleting ? "destructive" : "default"}
                 disabled={busy || !valid || (preview && deleting && confirm !== row.name)} onClick={() => send(action)}>
-                {label(compose ? preview ? "applyYaml" : "checkYaml" : preview ? (port ? "applyPort" : "apply") : "plan")}
+                {label(submit)}
             </Button>}
         </div>
     </section>
